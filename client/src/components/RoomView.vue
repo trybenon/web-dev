@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { ElMessage } from "element-plus";
 import type { RoomView } from "../sync";
+import type { Fingerprint } from "@watch-together/shared";
+import { fingerprintFile } from "../media/fingerprint";
 
 import RoomPlayer from "./RoomPlayer.vue";
 import RoomVideoSelection from "./RoomVideoSelection.vue";
@@ -11,6 +13,7 @@ import settingsIcon from "../assets/room/settingsIcon.svg";
 import inviteIcon from "../assets/room/inviteIcon.svg";
 import exitIcon from "../assets/room/exitIcon.svg";
 import exitIconRed from "../assets/room/exitIconRed.svg";
+import changeVideoIcon from "../assets/room/changeFileIcon.svg";
 
 const props = defineProps<{ room: RoomView | null }>();
 const emit = defineEmits<{ leave: [] }>();
@@ -18,14 +21,16 @@ const emit = defineEmits<{ leave: [] }>();
 const settingsOpen = ref(false);
 const player = useTemplateRef<InstanceType<typeof RoomPlayer>>("player");
 
-// Выбранный источник
-
 const demoUrl = "/media/demo.webm";
 
 type SelectedVideo =
   { kind: "demo" } | { kind: "local"; file: File; url: string };
 
 const selectedVideo = ref<SelectedVideo | null>(null);
+const localFingerprint = ref<Fingerprint | null>(null);
+const isFingerprintLoading = ref(false);
+const fingerprintError = ref<string | null>(null);
+const localDurationMs = ref<number | null>(null);
 
 const videoUrl = computed(() => {
   if (selectedVideo.value?.kind === "demo") return demoUrl;
@@ -50,8 +55,6 @@ function selectDemo(): void {
   setSelectedVideo({ kind: "demo" });
 }
 
-// Громкость из панели настроек
-
 const videoVolume = ref(100);
 let lastAudibleVolume = 100;
 
@@ -64,15 +67,11 @@ function toggleVideoVolume(): void {
   setVideoVolume(videoVolume.value === 0 ? lastAudibleVolume : 0);
 }
 
-// App.vue вызывает этот метод перед входом в комнату
-
 function unlockPlayer(): void {
   player.value?.unlockPlayer();
 }
 
 defineExpose({ unlockPlayer });
-
-// Приглашение в комнату
 
 async function copyInvite(): Promise<void> {
   if (!props.room) return;
@@ -87,8 +86,6 @@ async function copyInvite(): Promise<void> {
     ElMessage.error("Не удалось скопировать ссылку");
   }
 }
-
-// Очистка при выходе и закрытии компонента
 
 watch(
   () => props.room?.roomId,
@@ -157,20 +154,37 @@ onBeforeUnmount(() => {
             </el-button>
           </el-tooltip>
         </div>
-
-        <el-tooltip content="Настройки" placement="top" :show-arrow="false">
-          <span class="room-view-action-trigger">
+        <div class="room-view-toolbar-right">
+          <el-tooltip
+            v-if="selectedVideo"
+            content="Сменить видео"
+            placement="top"
+            :show-arrow="false"
+          >
             <el-button
               class="room-view-action"
-              :class="{ 'room-view-action-open': settingsOpen }"
-              aria-label="Настройки"
-              :aria-expanded="settingsOpen"
-              @click="settingsOpen = !settingsOpen"
+              native-type="button"
+              aria-label="Сменить видео"
+              @click="setSelectedVideo(null)"
             >
-              <img :src="settingsIcon" alt="" />
+              <img :src="changeVideoIcon" alt="" />
             </el-button>
-          </span>
-        </el-tooltip>
+          </el-tooltip>
+
+          <el-tooltip content="Настройки" placement="top" :show-arrow="false">
+            <span class="room-view-action-trigger">
+              <el-button
+                class="room-view-action"
+                :class="{ 'room-view-action-open': settingsOpen }"
+                aria-label="Настройки"
+                :aria-expanded="settingsOpen"
+                @click="settingsOpen = !settingsOpen"
+              >
+                <img :src="settingsIcon" alt="" />
+              </el-button>
+            </span>
+          </el-tooltip>
+        </div>
       </div>
     </div>
 

@@ -52,7 +52,8 @@
   gap: 8px;
 }
 
-.room-view-toolbar-left {
+.room-view-toolbar-left,
+.room-view-toolbar-right {
   display: flex;
   align-items: center;
   gap: 12px;
