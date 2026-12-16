@@ -26,6 +26,11 @@ import { useRoomStore } from "../useRoomStore.ts";
 const emit = defineEmits<{ leave: [] }>();
 const props = defineProps<{ room: RoomView | null }>();
 
+const pendingSeek = ref<number | null>(null);
+const displayedSeconds = computed(
+  () => seekPreview.value ?? pendingSeek.value ?? currentSeconds.value,
+);
+
 const demoUrl = "/media/demo.webm";
 const demoLoadFailed = ref(false);
 const settingsOpen = ref(false);
@@ -210,6 +215,12 @@ function updateTimeline(): void {
     ? element.duration
     : 0;
   currentSeconds.value = element.currentTime;
+  if (
+    pendingSeek.value !== null &&
+    Math.abs(currentSeconds.value - pendingSeek.value) <= 0.05
+  ) {
+    pendingSeek.value = null;
+  }
 }
 
 function handleDemoError(): void {
@@ -228,8 +239,10 @@ function previewSeek(event: Event): void {
 
 function commitSeek(event: Event): void {
   const seconds = (event.currentTarget as HTMLInputElement).valueAsNumber;
+  pendingSeek.value = seconds;
   seekPreview.value = null;
   roomStore.seek(Math.round(seconds * 1000));
+  updateTimeline();
 }
 
 const seekPointer = ref<{ id: number; slider: HTMLInputElement }>();
@@ -461,7 +474,7 @@ async function copyInvite() {
               min="0"
               :max="durationSeconds"
               step="0.1"
-              :value="seekPreview ?? currentSeconds"
+              :value="displayedSeconds"
               :disabled="!playback || durationSeconds === 0"
               @input="previewSeek"
               @change="commitSeek"
@@ -469,7 +482,7 @@ async function copyInvite() {
               @pointerdown="startSeekPointer"
             />
             <span class="room-view-time">
-              {{ formatTime(seekPreview ?? currentSeconds) }} /
+              {{ formatTime(displayedSeconds) }} /
               {{ formatTime(durationSeconds) }}
             </span>
             <button
