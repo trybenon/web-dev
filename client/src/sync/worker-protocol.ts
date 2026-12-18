@@ -11,7 +11,7 @@ import type {
   RoomId,
   SourceOffer,
 } from "@watch-together/shared";
-import type { SyncError, SyncState } from "./types";
+import type { MediaCredentials, SyncError, SyncState } from "./types";
 
 export type PlaybackIntent = Extract<
   ClientMessage,
@@ -83,6 +83,8 @@ export type ToWorker =
     }
   /** Вкладка снова на экране: браузер мог перемотать видео сам. */
   | { type: "player:visible" }
+  /** Запросить пропуск в LiveKit; ответ придёт с тем же requestId. */
+  | { type: "mediaToken"; requestId: string }
   | { type: "dispose" };
 
 export type FromWorker =
@@ -91,4 +93,8 @@ export type FromWorker =
   | { type: "clock"; serverOffset: number }
   | { type: "error"; error: SyncError }
   | { type: "clock:ping"; t0: number }
-  | { type: "player:command"; command: PlayerCommand };
+  | { type: "player:command"; command: PlayerCommand }
+  /** Ответ на mediaToken: пропуск… */
+  | { type: "mediaToken"; requestId: string; credentials: MediaCredentials } // ← новое
+  /** …или отказ. В общий поток ошибок комнаты он не попадает. */
+  | { type: "mediaTokenError"; requestId: string; error: SyncError };

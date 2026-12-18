@@ -70,7 +70,19 @@ export interface SyncError {
   /** Текст для журнала; подпись в интерфейсе выбирается по code. */
   message: string;
 }
+/** Пропуск в медиакомнату LiveKit: адрес, JWT, срок, имя комнаты, мой peerId. */
+export type MediaCredentials = Omit<Payload<"media:token">, "requestId">;
 
+/** Отказ на запрос с ответом (requestMediaToken). */
+export class SyncRequestError extends Error implements SyncError {
+  readonly code: ErrorCode;
+
+  constructor(code: ErrorCode, message: string) {
+    super(message);
+    this.name = "SyncRequestError";
+    this.code = code;
+  }
+}
 export interface SyncClient {
   getState(): SyncState;
   /** Текущий момент по часам сервера, мс: для «ждём ещё N с» и позиции по якорю. */
@@ -89,6 +101,11 @@ export interface SyncClient {
   proposeSource(offer: SourceOffer): void;
   /** sourceRev — номер источника, с которым сравнивали файл, а не текущий. */
   reportSourceMatch(sourceRev: number, ok: boolean): void;
+  /**
+   * Пропуск в голосовой и текстовый чат. Только из комнаты и при связи
+   * с сервером. Отказ — SyncRequestError: not_joined, media_unavailable.
+   */
+  requestMediaToken(): Promise<MediaCredentials>;
 
   dispose(): void;
 }

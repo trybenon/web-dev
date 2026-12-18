@@ -11,6 +11,7 @@
   "dependencies": {
     "@sentry/node": "^10.78.0",
     "@watch-together/shared": "file:../shared",
+    "livekit-server-sdk": "^2.20.2",
     "ws": "^8.22.2"
   },
   "devDependencies": {
