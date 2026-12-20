@@ -74,6 +74,17 @@ test("serves and decodes the demo in Chromium", async ({ page, request }) => {
 test("keeps fullscreen, keyboard seeking and controls after extracting the player", async ({
   page,
 }) => {
+  // Первый кадр может загрузиться раньше отдельного fetch для отпечатка.
+  // Удерживаем его, чтобы этот порядок воспроизводился и на быстром компьютере.
+  let releaseFingerprint!: () => void;
+  const fingerprintGate = new Promise<void>((resolve) => {
+    releaseFingerprint = resolve;
+  });
+  await page.route("**/media/demo.webm", async (route) => {
+    if (route.request().resourceType() === "fetch") await fingerprintGate;
+    await route.continue();
+  });
+
   await page.goto("/");
   await page
     .getByRole("textbox", { name: "Имя", exact: true })
@@ -86,11 +97,25 @@ test("keeps fullscreen, keyboard seeking and controls after extracting the playe
   const player = page.locator(".room-player");
   const video = player.locator("video");
   const controls = player.locator(".room-view-player-controls");
-  await expect
-    .poll(() =>
-      video.evaluate((element: HTMLVideoElement) => element.readyState),
-    )
-    .toBeGreaterThanOrEqual(2);
+  try {
+    await expect
+      .poll(() =>
+        video.evaluate((element: HTMLVideoElement) => element.readyState),
+      )
+      .toBeGreaterThanOrEqual(2);
+    await player.click({ position: { x: 10, y: 10 } });
+    await page.keyboard.press("l");
+    expect(
+      await video.evaluate((element: HTMLVideoElement) => element.currentTime),
+    ).toBe(0);
+  } finally {
+    releaseFingerprint();
+  }
+  // Готовность к управлению наступает после сверки и принятия источника сервером.
+  // Название источника остаётся видимым после исчезновения «Файл совпал».
+  await expect(player.locator(".room-view-source-name")).toContainText(
+    "Демо · Grand Theft Auto VI Launch Trailer",
+  );
   await player.click({ position: { x: 10, y: 10 } });
   await page.keyboard.press("l");
   await expect
