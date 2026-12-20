@@ -7,12 +7,16 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
+import { ElMessage } from "element-plus";
+import { captureException } from "@sentry/vue";
 import type { PlayerBridge } from "../sync";
 import { useRoomStore } from "../useRoomStore";
 import playIcon from "../assets/room/playIcon.svg";
 import pauseIcon from "../assets/room/pauseIcon.svg";
 import rewindLeftIcon from "../assets/room/rewindLeftIcon.svg";
 import rewindRightIcon from "../assets/room/rewindRightIcon.svg";
+import exitFullScreenIcon from "../assets/room/exitFullscreenIcon.svg";
+import fullscreenIcon from "../assets/room/fullscreenIcon.svg";
 
 const props = defineProps<{
   src: string | undefined;
@@ -23,6 +27,67 @@ const props = defineProps<{
 const roomStore = useRoomStore();
 const room = computed(() => roomStore.room);
 const video = useTemplateRef<HTMLVideoElement>("video");
+const mediaLoadFailed = ref(false);
+const videoScreen = useTemplateRef<HTMLDivElement>("videoScreen");
+const isFullScreen = ref(false);
+
+function updateFullScreenState() {
+  isFullScreen.value = document.fullscreenElement === videoScreen.value;
+}
+
+async function toggleFullScreen(): Promise<void> {
+  const screen = videoScreen.value;
+  if (!screen) return;
+
+  const exiting = document.fullscreenElement === screen;
+
+  if (!exiting && !document.fullscreenEnabled) {
+    ElMessage.warning("Полноэкранный режим недоступен");
+    return;
+  }
+
+  try {
+    if (exiting) {
+      await document.exitFullscreen();
+    } else {
+      await screen.requestFullscreen();
+    }
+  } catch (error) {
+    captureException(error);
+    ElMessage.error({
+      message: exiting
+        ? "Не удалось выйти из полноэкранного режима"
+        : "Не удалось открыть полноэкранный режим",
+      appendTo: document.fullscreenElement === screen ? screen : document.body,
+    });
+  }
+}
+
+function seekBySeconds(seconds: number) {
+  roomStore.seekBy(seconds * 1000, durationSeconds.value * 1000);
+}
+
+function handleVideoDoubleClick(event: MouseEvent) {
+  if (!videoScreen.value) return;
+  const rect = videoScreen.value.getBoundingClientRect();
+  const mid = rect.left + rect.width / 2;
+  if (event.clientX >= mid) {
+    seekBySeconds(15);
+  } else {
+    seekBySeconds(-15);
+  }
+}
+
+const areControlsVisible = ref(false);
+
+let controlsTimeout: number | undefined;
+function showControls() {
+  areControlsVisible.value = true;
+  window.clearTimeout(controlsTimeout);
+  controlsTimeout = window.setTimeout(() => {
+    areControlsVisible.value = false;
+  }, 1000);
+}
 
 const playback = computed(() => roomStore.state.playback);
 const isPaused = computed(() => playback.value?.status === "paused");
@@ -108,6 +173,10 @@ const playbackNotice = computed(() => {
 const durationSeconds = ref(0);
 const currentSeconds = ref(0);
 const seekPreview = ref<number | null>(null);
+const pendingSeek = ref<number | null>(null);
+const displayedSeconds = computed(
+  () => seekPreview.value ?? pendingSeek.value ?? currentSeconds.value,
+);
 
 function updateTimeline(): void {
   const element = video.value;
@@ -117,6 +186,29 @@ function updateTimeline(): void {
     ? element.duration
     : 0;
   currentSeconds.value = element.currentTime;
+  if (
+    pendingSeek.value !== null &&
+    Math.abs(currentSeconds.value - pendingSeek.value) <= 0.05
+  ) {
+    pendingSeek.value = null;
+  }
+}
+
+function handleMediaError(): void {
+  if (!props.src) return;
+  const mediaError = video.value?.error;
+  if (!mediaError || mediaError.code === mediaError.MEDIA_ERR_ABORTED) {
+    return;
+  }
+
+  mediaLoadFailed.value = true;
+  captureException(
+    new Error(
+      props.isDemo
+        ? "Не удалось загрузить демо-видео"
+        : "Не удалось открыть выбранное видео",
+    ),
+  );
 }
 
 function previewSeek(event: Event): void {
@@ -125,8 +217,33 @@ function previewSeek(event: Event): void {
 
 function commitSeek(event: Event): void {
   const seconds = (event.currentTarget as HTMLInputElement).valueAsNumber;
+  pendingSeek.value = seconds;
   seekPreview.value = null;
   roomStore.seek(Math.round(seconds * 1000));
+  updateTimeline();
+}
+
+const seekPointer = ref<{ id: number; slider: HTMLInputElement }>();
+
+function startSeekPointer(event: PointerEvent): void {
+  const slider = event.currentTarget;
+  if (event.button !== 0 || !(slider instanceof HTMLInputElement)) return;
+
+  seekPointer.value = { id: event.pointerId, slider };
+}
+
+function releaseSeekFocus(event: PointerEvent): void {
+  const pointer = seekPointer.value;
+  if (!pointer || pointer.id !== event.pointerId) return;
+
+  seekPointer.value = undefined;
+  pointer.slider.blur();
+  videoScreen.value?.blur();
+  showControls();
+}
+
+function releaseScreenClickFocus(event: MouseEvent): void {
+  if (event.detail > 0) videoScreen.value?.blur();
 }
 
 function togglePlayback(): void {
@@ -145,7 +262,6 @@ function handleSpace(event: KeyboardEvent): void {
     !room.value ||
     !props.src ||
     !playback.value ||
-    event.code !== "Space" ||
     event.defaultPrevented ||
     event.ctrlKey ||
     event.metaKey ||
@@ -163,9 +279,25 @@ function handleSpace(event: KeyboardEvent): void {
   ) {
     return;
   }
+  if (event.code === "KeyF") {
+    if (!event.repeat) toggleFullScreen();
+  }
 
-  event.preventDefault();
-  if (!event.repeat) togglePlayback();
+  if (event.code === "KeyJ" || event.code === "ArrowLeft") {
+    showControls();
+    if (!event.repeat) seekBySeconds(-15);
+  }
+
+  if (event.code === "KeyL" || event.code === "ArrowRight") {
+    showControls();
+    if (!event.repeat) seekBySeconds(15);
+  }
+
+  if (event.code === "Space") {
+    event.preventDefault();
+    showControls();
+    if (!event.repeat) togglePlayback();
+  }
 }
 
 function formatTime(seconds: number): string {
@@ -194,12 +326,19 @@ function detachPlayer(): void {
 
 onMounted(() => {
   attachPlayer();
+  document.addEventListener("fullscreenchange", updateFullScreenState);
   window.addEventListener("keydown", handleSpace);
+  window.addEventListener("pointerup", releaseSeekFocus);
+  window.addEventListener("pointercancel", releaseSeekFocus);
 });
 
 onBeforeUnmount(() => {
+  document.removeEventListener("fullscreenchange", updateFullScreenState);
   window.removeEventListener("keydown", handleSpace);
+  window.clearTimeout(controlsTimeout);
   detachPlayer();
+  window.removeEventListener("pointerup", releaseSeekFocus);
+  window.removeEventListener("pointercancel", releaseSeekFocus);
 });
 
 watch(
@@ -216,6 +355,14 @@ watch(
     durationSeconds.value = 0;
     currentSeconds.value = 0;
     seekPreview.value = null;
+    pendingSeek.value = null;
+    seekPointer.value = undefined;
+    mediaLoadFailed.value = false;
+    areControlsVisible.value = false;
+    window.clearTimeout(controlsTimeout);
+    if (!props.src && document.fullscreenElement === videoScreen.value) {
+      void document.exitFullscreen().catch(captureException);
+    }
   },
 );
 
@@ -231,7 +378,19 @@ defineExpose({ unlockPlayer });
 </script>
 
 <template>
-  <div class="room-player" tabindex="0" role="group" aria-label="Видеоплеер">
+  <div
+    ref="videoScreen"
+    class="room-player"
+    :class="{
+      'room-player-controls-visible':
+        areControlsVisible || seekPointer !== undefined,
+    }"
+    tabindex="0"
+    role="group"
+    aria-label="Видеоплеер"
+    @mousemove="showControls"
+    @click="releaseScreenClickFocus"
+  >
     <video
       ref="video"
       class="room-view-video"
@@ -242,6 +401,9 @@ defineExpose({ unlockPlayer });
       @durationchange="updateTimeline"
       @timeupdate="updateTimeline"
       @seeked="updateTimeline"
+      @dblclick="handleVideoDoubleClick"
+      @error="handleMediaError"
+      @loadeddata="mediaLoadFailed = false"
     />
     <p
       v-if="isDemo && src"
@@ -260,7 +422,8 @@ defineExpose({ unlockPlayer });
           class="room-view-player-button room-view-player-skip"
           aria-label="Назад на 15 секунд"
           :disabled="!playback || durationSeconds === 0"
-          @click="roomStore.seekBy(-15_000, durationSeconds * 1000)"
+          @click="seekBySeconds(-15)"
+          @mousedown.prevent
         >
           <img :src="rewindLeftIcon" alt="" />
         </button>
@@ -271,6 +434,7 @@ defineExpose({ unlockPlayer });
           :aria-label="isPaused ? 'Играть' : 'Пауза'"
           :disabled="!playback"
           @click="togglePlayback"
+          @mousedown.prevent
         >
           <img :src="isPaused ? playIcon : pauseIcon" alt="" />
         </button>
@@ -280,7 +444,8 @@ defineExpose({ unlockPlayer });
           class="room-view-player-button room-view-player-skip"
           aria-label="Вперёд на 15 секунд"
           :disabled="!playback || durationSeconds === 0"
-          @click="roomStore.seekBy(15_000, durationSeconds * 1000)"
+          @click="seekBySeconds(15)"
+          @mousedown.prevent
         >
           <img :src="rewindRightIcon" alt="" />
         </button>
@@ -294,18 +459,46 @@ defineExpose({ unlockPlayer });
           min="0"
           :max="durationSeconds"
           step="0.1"
-          :value="seekPreview ?? currentSeconds"
+          :value="displayedSeconds"
           :disabled="!playback || durationSeconds === 0"
           @input="previewSeek"
           @change="commitSeek"
           @pointercancel="seekPreview = null"
+          @pointerdown="startSeekPointer"
         />
         <span class="room-view-time">
-          {{ formatTime(seekPreview ?? currentSeconds) }} /
+          {{ formatTime(displayedSeconds) }} /
           {{ formatTime(durationSeconds) }}
         </span>
+        <button
+          type="button"
+          @click="toggleFullScreen"
+          class="room-view-fullscreen"
+          :aria-label="
+            isFullScreen
+              ? 'Свернуть полноэкранный режим'
+              : 'Войти в полноэкранный режим'
+          "
+          @mousedown.prevent
+        >
+          <img
+            :src="isFullScreen ? exitFullScreenIcon : fullscreenIcon"
+            alt=""
+          />
+        </button>
       </div>
     </div>
+    <p
+      v-if="src && mediaLoadFailed"
+      class="room-view-playback-notice"
+      role="alert"
+    >
+      {{
+        isDemo
+          ? "Не удалось загрузить демо-видео"
+          : "Не удалось открыть выбранное видео"
+      }}
+    </p>
     <p
       v-if="src && playbackNotice"
       class="room-view-playback-notice"

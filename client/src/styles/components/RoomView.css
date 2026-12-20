@@ -40,9 +40,7 @@
 
 .room-view-screen-empty {
   border-style: dashed;
-
 }
-
 
 .room-view-toolbar {
   display: flex;
@@ -58,7 +56,6 @@
   align-items: center;
   gap: 12px;
 }
-
 
 .room-view-action-trigger {
   display: inline-flex;
@@ -77,8 +74,6 @@
 .room-view-action img {
   display: block;
 }
-
-
 
 @media (width <= 720px) {
   .room-view,

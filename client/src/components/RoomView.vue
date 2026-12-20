@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { ElMessage } from "element-plus";
 import type { RoomView } from "../sync";
 import type { Fingerprint } from "@watch-together/shared";
-import { fingerprintFile } from "../media/fingerprint";
 
 import RoomPlayer from "./RoomPlayer.vue";
 import RoomVideoSelection from "./RoomVideoSelection.vue";
@@ -40,6 +39,10 @@ const videoUrl = computed(() => {
 function setSelectedVideo(next: SelectedVideo | null): void {
   const previous = selectedVideo.value;
   selectedVideo.value = next;
+  localFingerprint.value = null;
+  isFingerprintLoading.value = false;
+  fingerprintError.value = null;
+  localDurationMs.value = null;
 
   if (previous?.kind === "local") {
     URL.revokeObjectURL(previous.url);
@@ -59,12 +62,20 @@ const videoVolume = ref(100);
 let lastAudibleVolume = 100;
 
 function setVideoVolume(value: number): void {
-  if (value > 0) lastAudibleVolume = value;
   videoVolume.value = value;
 }
 
+function rememberVideoVolume(value: number): void {
+  if (value > 0) lastAudibleVolume = value;
+}
+
 function toggleVideoVolume(): void {
-  setVideoVolume(videoVolume.value === 0 ? lastAudibleVolume : 0);
+  if (videoVolume.value === 0) {
+    setVideoVolume(lastAudibleVolume);
+  } else {
+    rememberVideoVolume(videoVolume.value);
+    setVideoVolume(0);
+  }
 }
 
 function unlockPlayer(): void {
@@ -129,7 +140,12 @@ onBeforeUnmount(() => {
 
       <div class="room-view-toolbar">
         <div class="room-view-toolbar-left">
-          <el-tooltip content="Выйти" placement="top" :show-arrow="false">
+          <el-tooltip
+            content="Выйти"
+            placement="top"
+            :show-arrow="false"
+            popper-class="room-toolbar-tooltip"
+          >
             <el-button
               class="room-view-action"
               aria-label="Выйти из комнаты"
@@ -144,6 +160,7 @@ onBeforeUnmount(() => {
             content="Скопировать ссылку"
             placement="top"
             :show-arrow="false"
+            popper-class="room-toolbar-tooltip"
           >
             <el-button
               class="room-view-action"
@@ -160,6 +177,7 @@ onBeforeUnmount(() => {
             content="Сменить видео"
             placement="top"
             :show-arrow="false"
+            popper-class="room-toolbar-tooltip"
           >
             <el-button
               class="room-view-action"
@@ -171,7 +189,12 @@ onBeforeUnmount(() => {
             </el-button>
           </el-tooltip>
 
-          <el-tooltip content="Настройки" placement="top" :show-arrow="false">
+          <el-tooltip
+            content="Настройки"
+            placement="top"
+            :show-arrow="false"
+            popper-class="room-toolbar-tooltip"
+          >
             <span class="room-view-action-trigger">
               <el-button
                 class="room-view-action"
@@ -195,6 +218,7 @@ onBeforeUnmount(() => {
       :volume="videoVolume"
       @volume-change="setVideoVolume"
       @toggle-volume="toggleVideoVolume"
+      @volume-commit="rememberVideoVolume"
     />
   </section>
 </template>

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { fileURLToPath } from "node:url";
 
 test("serves and decodes the demo in Chromium", async ({ page, request }) => {
   await page.goto("/");
@@ -8,6 +9,13 @@ test("serves and decodes the demo in Chromium", async ({ page, request }) => {
     .getByRole("textbox", { name: "Имя", exact: true })
     .fill("Тест демо");
   await page.getByRole("button", { name: "Создать комнату" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Выберите видео" }),
+  ).toBeVisible();
+  await expect(video).toBeHidden();
+  await page
+    .getByRole("button", { name: "Смотреть демо", exact: true })
+    .click();
   await expect(video).toBeVisible();
   await expect(video).toHaveAttribute("src", "/media/demo.webm");
   const attribution = page.getByLabel("Демонстрационный ролик");
@@ -24,7 +32,7 @@ test("serves and decodes the demo in Chromium", async ({ page, request }) => {
     .poll(() =>
       video.evaluate((element: HTMLVideoElement) => element.videoWidth),
     )
-    .toBe(640);
+    .toBe(1920);
 
   // Комната стартует на паузе, поэтому воспроизведение проверяем отдельно.
   const result = await page.evaluate(async () => {
@@ -58,7 +66,157 @@ test("serves and decodes the demo in Chromium", async ({ page, request }) => {
       video.remove();
     }
   });
-  expect(result.duration).toBeCloseTo(90, 0);
-  expect(result.width).toBe(640);
+  expect(result.duration).toBeCloseTo(89, 0);
+  expect(result.width).toBe(1920);
   expect(result.time).toBeGreaterThanOrEqual(0.25);
+});
+
+test("keeps fullscreen, keyboard seeking and controls after extracting the player", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("textbox", { name: "Имя", exact: true })
+    .fill("Проверка управления");
+  await page.getByRole("button", { name: "Создать комнату" }).click();
+  await page
+    .getByRole("button", { name: "Смотреть демо", exact: true })
+    .click();
+
+  const player = page.locator(".room-player");
+  const video = player.locator("video");
+  const controls = player.locator(".room-view-player-controls");
+  await expect
+    .poll(() =>
+      video.evaluate((element: HTMLVideoElement) => element.readyState),
+    )
+    .toBeGreaterThanOrEqual(2);
+  await player.click({ position: { x: 10, y: 10 } });
+  await page.keyboard.press("l");
+  await expect
+    .poll(() =>
+      video.evaluate((element: HTMLVideoElement) =>
+        Math.round(element.currentTime),
+      ),
+    )
+    .toBe(15);
+  await page.keyboard.press("j");
+  await expect
+    .poll(() =>
+      video.evaluate((element: HTMLVideoElement) =>
+        Math.round(element.currentTime),
+      ),
+    )
+    .toBe(0);
+
+  const bounds = await video.boundingBox();
+  if (!bounds) throw new Error("Video has no layout box");
+  await video.dblclick({
+    position: { x: bounds.width * 0.8, y: bounds.height * 0.3 },
+  });
+  await expect
+    .poll(() =>
+      video.evaluate((element: HTMLVideoElement) =>
+        Math.round(element.currentTime),
+      ),
+    )
+    .toBe(15);
+  await page.keyboard.press("ArrowLeft");
+  await expect
+    .poll(() =>
+      video.evaluate((element: HTMLVideoElement) =>
+        Math.round(element.currentTime),
+      ),
+    )
+    .toBe(0);
+
+  await page.keyboard.press("f");
+  await expect
+    .poll(() =>
+      player.evaluate((element) => document.fullscreenElement === element),
+    )
+    .toBe(true);
+  await page.keyboard.press("f");
+  await expect
+    .poll(() => page.evaluate(() => document.fullscreenElement === null))
+    .toBe(true);
+
+  await player.hover();
+  await expect(controls).toBeVisible();
+  await player
+    .getByRole("button", { name: "Войти в полноэкранный режим" })
+    .click();
+  await expect
+    .poll(() =>
+      player.evaluate((element) => document.fullscreenElement === element),
+    )
+    .toBe(true);
+  await player
+    .getByRole("button", { name: "Свернуть полноэкранный режим" })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => document.fullscreenElement === null))
+    .toBe(true);
+  await page.mouse.move(0, 0);
+  await expect(controls).toBeHidden();
+});
+
+test("can replace a local video with demo and restores volume after muting", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("textbox", { name: "Имя", exact: true })
+    .fill("Проверка файла");
+  await page.getByRole("button", { name: "Создать комнату" }).click();
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles(
+      fileURLToPath(
+        new URL("../client/public/media/demo.webm", import.meta.url),
+      ),
+    );
+
+  const video = page.locator(".room-player video");
+  await expect(video).toBeVisible();
+  await expect(video).toHaveAttribute("src", /^blob:/);
+  await expect
+    .poll(() =>
+      video.evaluate((element: HTMLVideoElement) => element.videoWidth),
+    )
+    .toBe(1920);
+  await expect(page.getByLabel("Демонстрационный ролик")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  const volume = page.getByRole("slider", { name: "Громкость видео" });
+  await volume.focus();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.volume))
+    .toBe(0.01);
+  await page.getByRole("button", { name: "Выключить звук видео" }).click();
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.volume))
+    .toBe(0);
+  await page.getByRole("button", { name: "Включить звук видео" }).click();
+  await expect
+    .poll(() => video.evaluate((element: HTMLVideoElement) => element.volume))
+    .toBe(0.01);
+
+  await page.getByRole("button", { name: "Сменить видео" }).click();
+  await expect(video).toBeHidden();
+  await expect(page.locator(".room-view-screen")).toHaveCSS(
+    "border-top-style",
+    "dashed",
+  );
+  await page
+    .getByRole("button", { name: "Смотреть демо", exact: true })
+    .click();
+  await expect(video).toHaveAttribute("src", "/media/demo.webm");
+  await expect(page.getByLabel("Демонстрационный ролик")).toBeVisible();
+  await expect(page.locator(".room-view-screen")).toHaveCSS(
+    "border-top-style",
+    "solid",
+  );
 });
