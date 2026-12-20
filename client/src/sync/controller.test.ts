@@ -124,7 +124,10 @@ describe("DriftController: перемотка", () => {
   });
 
   it("частые перемотки удваивают порог (защита от «молотилки»), потом порог восстанавливается", () => {
-    const c = new DriftController({ seekCooldownMs: 0 });
+    const c = new DriftController({
+      seekCooldownMs: 0,
+      maxFailedSeeks: Infinity,
+    });
     let t = 0;
     for (let i = 0; i < 4; i++) {
       t += 1000;
@@ -148,7 +151,74 @@ describe("DriftController: перемотка", () => {
     expect(c.snapshot(6000).effectiveSeekMs).toBe(1000);
   });
 });
+describe("DriftController: отказ после неудачных перемоток", () => {
+  /** Перемотка и первое измерение после её паузы с ошибкой err. */
+  function seekThenMeasure(c: DriftController, t: number, err: number) {
+    expect(feed(c, t, 900).kind).toBe("seek");
+    return feed(c, t + DEFAULT_CONFIG.seekCooldownMs + 100, err);
+  }
 
+  it("после перемотки — «догоняет», удачная перемотка возвращает ok", () => {
+    const c = new DriftController();
+    expect(c.health).toBe("ok");
+    expect(feed(c, 1000, 900).kind).toBe("seek");
+    expect(c.health).toBe("catching_up");
+    // после паузы ошибка 40 мс: перематывать снова не нужно
+    feed(c, 3000, 40);
+    expect(c.health).toBe("ok");
+  });
+
+  it("три неудачи подряд — сдаётся и больше не трогает плеер", () => {
+    const c = new DriftController();
+    let t = 1000;
+    // первая перемотка не помогла: снова 900 мс — вторая перемотка
+    expect(feed(c, t, 900).kind).toBe("seek");
+    for (let i = 0; i < 2; i++) {
+      t += 2000;
+      expect(feed(c, t, 900).kind).toBe("seek");
+      expect(c.health).toBe("catching_up");
+    }
+    // третья неудача: перемотки нет, контур сдался
+    t += 2000;
+    expect(feed(c, t, 900)).toEqual({ kind: "none" });
+    expect(c.health).toBe("failed");
+    // и дальше молчит, какой бы ни была ошибка
+    expect(feed(c, t + 5000, 5000)).toEqual({ kind: "none" });
+    expect(feed(c, t + 6000, 100)).toEqual({ kind: "none" });
+    expect(c.snapshot(t + 6000).seeks).toBe(3);
+  });
+
+  it("удачная перемотка обнуляет счёт неудач", () => {
+    const c = new DriftController();
+    // неудача 1 в момент 2600 — и сразу вторая перемотка
+    expect(seekThenMeasure(c, 1000, 900).kind).toBe("seek");
+    feed(c, 4200, 40); // после её паузы — 40 мс: удалась
+    expect(c.health).toBe("ok");
+    // снова две неудачи подряд — ещё не отказ: счёт начался заново
+    seekThenMeasure(c, 10_000, 900);
+    expect(feed(c, 13_200, 900).kind).toBe("seek");
+    expect(c.health).toBe("catching_up");
+  });
+
+  it("новая команда комнаты (suspend) снимает отказ", () => {
+    const c = new DriftController();
+    let t = 1000;
+    feed(c, t, 900);
+    for (let i = 0; i < 3; i++) feed(c, (t += 2000), 900);
+    expect(c.health).toBe("failed");
+    c.suspend(t, 0);
+    expect(c.health).toBe("ok");
+    expect(feed(c, t + 100, 900).kind).toBe("seek");
+  });
+
+  it("в Safari неудача считается по своему порогу перемотки", () => {
+    const c = new DriftController({ seekOnly: true });
+    expect(feed(c, 1000, 200).kind).toBe("seek");
+    // 120 мс ниже порога Safari (150) — перемотка удалась
+    feed(c, 3000, 120);
+    expect(c.health).toBe("ok");
+  });
+});
 describe("DriftController: режимы", () => {
   it("только перемотка (Safari): скорость не трогает", () => {
     const c = new DriftController({ seekOnly: true });
