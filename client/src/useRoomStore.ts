@@ -65,6 +65,10 @@ export const useRoomStore = defineStore("room", () => {
   function serverNow(): number {
     return client.serverNow();
   }
+  /** Пропуск в LiveKit: его берёт стор подключения livekit/connection.ts. */
+  function requestMediaToken() {
+    return client.requestMediaToken();
+  }
 
   onScopeDispose(() => {
     unsubscribeState();
@@ -86,5 +90,6 @@ export const useRoomStore = defineStore("room", () => {
     seek,
     seekBy,
     serverNow,
+    requestMediaToken,
   };
 });

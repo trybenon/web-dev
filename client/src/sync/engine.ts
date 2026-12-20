@@ -230,6 +230,9 @@ export class SyncEngine {
         // Chrome после фона включает видеодорожку своей перемоткой
         this.controller.hold(this.now(), VISIBLE_HOLD_MS);
         return;
+      case "mediaToken":
+        this.requestMediaToken(message.requestId);
+        return;
       case "dispose":
         this.dispose();
         return;
@@ -415,6 +418,11 @@ export class SyncEngine {
         this.source = message.payload;
         this.emit();
         return;
+      case "media:token": {
+        const { requestId, ...credentials } = message.payload;
+        this.post({ type: "mediaToken", requestId, credentials });
+        return;
+      }
       case "error":
         this.onError(message.payload);
         return;
@@ -507,10 +515,26 @@ export class SyncEngine {
       this.clearRoom();
       this.emit();
     }
-    this.post({ type: "error", error });
+    const { requestId, ...rest } = error;
+    if (requestId === undefined) this.post({ type: "error", error: rest });
+    // отказ на запрос получает только тот, кто спрашивал
+    else this.post({ type: "mediaTokenError", requestId, error: rest });
   }
 
   // ─── команды интерфейса ──────────────────────────────────────────
+  private requestMediaToken(requestId: string): void {
+    // в очередь не кладём: пропуск нужен сейчас, а не после переподключения.
+    // Калибровку часов не ждём: серверу для пропуска нужна только комната
+    if (!this.room || this.rejoining || !this.socketOpen) {
+      this.post({
+        type: "mediaTokenError",
+        requestId,
+        error: { code: "not_joined", message: "Нет связи с комнатой" },
+      });
+      return;
+    }
+    this.sendNow({ type: "media:token_request", payload: { requestId } });
+  }
 
   private enter(message: ClientMessage): void {
     // как на сервере: повторный вход из комнаты не делает ничего

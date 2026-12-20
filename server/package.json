@@ -4,13 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
+    "dev": "tsx watch --env-file-if-exists=.env src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js"
   },
   "dependencies": {
     "@sentry/node": "^10.78.0",
     "@watch-together/shared": "file:../shared",
+    "livekit-server-sdk": "^2.20.2",
     "ws": "^8.22.2"
   },
   "devDependencies": {

@@ -1,10 +1,24 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import {
   clientExamples,
   parseServerMessage,
   type RoomId,
   type ServerMessage,
 } from "@watch-together/shared";
+import { RoomServiceClient } from "livekit-server-sdk";
+import {
+  LiveKitMedia,
+  MediaUnavailableError,
+  type MediaService,
+} from "./media.js";
 import { RoomService } from "./room-service.js";
 import type { GatewayClient } from "./ws-gateway.js";
 
@@ -560,4 +574,219 @@ describe("RoomService", () => {
       });
     },
   );
+
+  describe("media tokens", () => {
+    function fakeMedia(): MediaService & {
+      removed: string[];
+      closed: string[];
+    } {
+      const removed: string[] = [];
+      const closed: string[] = [];
+      return {
+        removed,
+        closed,
+        issueToken: vi.fn(({ roomId, peerId }) =>
+          Promise.resolve({
+            serverUrl: "wss://lk.example",
+            token: `jwt-${peerId}`,
+            expiresAt: 60_000,
+            roomName: `wt-${roomId}`,
+          }),
+        ),
+        removeParticipant: (roomId, peerId) =>
+          removed.push(`${roomId}/${peerId}`),
+        closeRoom: (roomId) => closed.push(roomId),
+      };
+    }
+    const request = (requestId = "m-1") =>
+      ({
+        type: "media:token_request",
+        payload: { requestId },
+      }) as const;
+
+    it("issues a token only to the requester", async () => {
+      const media = fakeMedia();
+      service.dispose();
+      service = new RoomService(() => Date.now(), media);
+      const first = create();
+      const second = client("c2");
+      service.onMessage(second, {
+        type: "room:join",
+        payload: { roomId: state(first).roomId, name: "Vlad" },
+      });
+
+      service.onMessage(first, request());
+      await vi.waitFor(() =>
+        expect(first.messages.at(-1)?.type).toBe("media:token"),
+      );
+
+      expect(first.messages.at(-1)).toEqual({
+        type: "media:token",
+        payload: {
+          requestId: "m-1",
+          serverUrl: "wss://lk.example",
+          token: `jwt-${state(first).you}`,
+          expiresAt: 60_000,
+          roomName: `wt-${state(first).roomId}`,
+          peerId: state(first).you,
+        },
+      });
+      expect(media.issueToken).toHaveBeenCalledWith({
+        roomId: state(first).roomId,
+        peerId: state(first).you,
+        name: "Gleb",
+      });
+      // пропуск — личный: в общий канал комнаты он не уходит
+      expect(first.broadcast).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ type: "media:token" }),
+      );
+      expect(second.messages.some((m) => m.type === "media:token")).toBe(false);
+    });
+
+    it("answers not_joined with the request id outside a room", () => {
+      const c = client("c1");
+      service.onMessage(c, request("m-7"));
+      expect(c.messages).toEqual([
+        {
+          type: "error",
+          payload: {
+            code: "not_joined",
+            message: "Join a room first",
+            requestId: "m-7",
+          },
+        },
+      ]);
+    });
+
+    it("answers media_unavailable when LiveKit is not configured", async () => {
+      const first = create();
+      service.onMessage(first, request("m-2"));
+      await vi.waitFor(() => expect(first.messages.at(-1)?.type).toBe("error"));
+      expect(first.messages.at(-1)).toMatchObject({
+        type: "error",
+        payload: { code: "media_unavailable", requestId: "m-2" },
+      });
+    });
+
+    it("reports unexpected LiveKit failures to monitoring", async () => {
+      const media = fakeMedia();
+      vi.mocked(media.issueToken).mockRejectedValueOnce(new Error("boom"));
+      const onMediaError = vi.fn();
+      service.dispose();
+      service = new RoomService(() => Date.now(), media, onMediaError);
+      const first = create();
+      service.onMessage(first, request());
+      await vi.waitFor(() =>
+        expect(first.messages.at(-1)).toMatchObject({
+          type: "error",
+          payload: { code: "media_unavailable" },
+        }),
+      );
+      expect(onMediaError).toHaveBeenCalledWith(expect.any(Error));
+
+      vi.mocked(media.issueToken).mockRejectedValueOnce(
+        new MediaUnavailableError("off"),
+      );
+      service.onMessage(first, request("m-3"));
+      await vi.waitFor(() =>
+        expect(first.messages.at(-1)).toMatchObject({
+          payload: { requestId: "m-3" },
+        }),
+      );
+      // ожидаемый отказ — не ошибка сервера
+      expect(onMediaError).toHaveBeenCalledTimes(1);
+    });
+
+    it("drops a token signed after the requester left", async () => {
+      const media = fakeMedia();
+      let release!: () => void;
+      vi.mocked(media.issueToken).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = () =>
+              resolve({
+                serverUrl: "wss://lk.example",
+                token: "late",
+                expiresAt: 1,
+                roomName: "wt-x",
+              });
+          }),
+      );
+      service.dispose();
+      service = new RoomService(() => Date.now(), media);
+      const first = create();
+      service.onMessage(first, request());
+      service.onMessage(first, { type: "room:leave", payload: {} });
+      release();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(first.messages.some((m) => m.type === "media:token")).toBe(false);
+    });
+
+    it("removes the participant from LiveKit and closes an empty media room", () => {
+      const media = fakeMedia();
+      service.dispose();
+      service = new RoomService(() => Date.now(), media);
+      const first = create();
+      const roomId = state(first).roomId;
+      const second = client("c2");
+      service.onMessage(second, {
+        type: "room:join",
+        payload: { roomId, name: "Vlad" },
+      });
+
+      service.onMessage(second, { type: "room:leave", payload: {} });
+      expect(media.removed).toEqual([`${roomId}/${state(second).you}`]);
+      expect(media.closed).toEqual([]);
+
+      // короткий обрыв — ещё не уход: из LiveKit не выкидываем
+      service.onClose(first);
+      vi.advanceTimersByTime(29_000);
+      expect(media.removed).toHaveLength(1);
+      vi.advanceTimersByTime(1_000);
+      expect(media.removed).toHaveLength(2);
+      expect(media.closed).toEqual([roomId]);
+    });
+
+    it("answers a leave without waiting for LiveKit cleanup retries", async () => {
+      const removeParticipant = vi
+        .spyOn(RoomServiceClient.prototype, "removeParticipant")
+        .mockRejectedValue(new Error("network down"));
+      onTestFinished(() => removeParticipant.mockRestore());
+      const onError = vi.fn();
+      const media = new LiveKitMedia(
+        {
+          url: "wss://watch-together.livekit.cloud",
+          apiKey: "APItest",
+          apiSecret: "secret-secret-secret-secret-secret-1234",
+          tokenTtlS: 60,
+        },
+        () => Date.now(),
+        onError,
+      );
+      service.dispose();
+      service = new RoomService(() => Date.now(), media);
+      const first = create();
+      const roomId = state(first).roomId;
+      const second = client("c2");
+      service.onMessage(second, {
+        type: "room:join",
+        payload: { roomId, name: "Vlad" },
+      });
+      const seen = first.messages.length;
+
+      service.onMessage(second, { type: "room:leave", payload: {} });
+
+      // уход уже разослан, хотя LiveKit ответил ошибкой и повторы впереди
+      expect(second.roomId).toBeNull();
+      expect(first.messages.length).toBeGreaterThan(seen);
+      expect(removeParticipant).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect(removeParticipant).toHaveBeenCalledTimes(4);
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+  });
 });

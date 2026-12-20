@@ -88,6 +88,10 @@ export const clientExamples = {
     type: "source:matched",
     payload: { sourceRev: 3, ok: true },
   },
+  mediaTokenRequest: {
+    type: "media:token_request",
+    payload: { requestId: "m-1" },
+  },
 } satisfies Record<string, ClientMessage>;
 
 export const serverExamples = {
@@ -181,9 +185,28 @@ export const serverExamples = {
     type: "source:state",
     payload: { source, checks: [{ peerId: "peer-petya", ok: true }] },
   },
+  mediaToken: {
+    type: "media:token",
+    payload: {
+      requestId: "m-1",
+      serverUrl: "wss://krozmo-soundfrack-7bqbrplr.livekit.cloud",
+      token: "eyJhbGciOiJIUzI1NiJ9.e30.signature",
+      expiresAt: 1_766_000_060_000,
+      roomName: "wt-k7f3q",
+      peerId: "peer-petya",
+    },
+  },
   error: {
     type: "error",
     payload: { code: "room_full", message: "В комнате уже 4 участника" },
+  },
+  errorForRequest: {
+    type: "error",
+    payload: {
+      code: "media_unavailable",
+      message: "LiveKit не настроен",
+      requestId: "m-1",
+    },
   },
 } satisfies Record<string, ServerMessage>;
 
@@ -195,6 +218,11 @@ export const invalidClientMessages: { why: string; data: unknown }[] = [
   { why: "нет конверта", data: { roomId: "k7f3q", name: "Петя" } },
   { why: "неизвестный тип", data: { type: "room:destroy", payload: {} } },
   { why: "нет payload", data: { type: "sync:ping" } },
+  { why: "нет payload", data: { type: "sync:ping" } },
+  {
+    why: "пустой номер запроса пропуска",
+    data: { type: "media:token_request", payload: { requestId: "" } },
+  },
   {
     why: "сверка без номера источника",
     data: { type: "source:matched", payload: { ok: true } },
@@ -300,6 +328,33 @@ export const invalidClientMessages: { why: string; data: unknown }[] = [
 ];
 
 export const invalidServerMessages: { why: string; data: unknown }[] = [
+  {
+    why: "в пропуске нет токена",
+    data: {
+      type: "media:token",
+      payload: {
+        requestId: "m-1",
+        serverUrl: "wss://x.livekit.cloud",
+        expiresAt: 1,
+        roomName: "wt-1",
+        peerId: "p",
+      },
+    },
+  },
+  {
+    why: "срок пропуска дробный",
+    data: {
+      type: "media:token",
+      payload: {
+        requestId: "m-1",
+        serverUrl: "wss://x.livekit.cloud",
+        token: "t",
+        expiresAt: 1.5,
+        roomName: "wt-1",
+        peerId: "p",
+      },
+    },
+  },
   {
     why: "отрицательная ревизия",
     data: { type: "playback:state", payload: { ...playback, rev: -1 } },

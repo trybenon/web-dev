@@ -184,3 +184,83 @@ describe("канал к плееру", () => {
     ]);
   });
 });
+describe("requestMediaToken", () => {
+  const credentials = {
+    serverUrl: "wss://lk.example",
+    token: "jwt",
+    expiresAt: 60_000,
+    roomName: "wt-k7f3q",
+    peerId: "peer-petya",
+  };
+  const requestIds = () =>
+    toWorker.flatMap((m) => (m.type === "mediaToken" ? [m.requestId] : []));
+
+  it("каждый запрос — со своим номером, ответ находит свой запрос", async () => {
+    const first = client.requestMediaToken();
+    const second = client.requestMediaToken();
+    const [a, b] = requestIds();
+    expect(a).not.toBe(b);
+
+    fromWorker({
+      type: "mediaTokenError",
+      requestId: b,
+      error: { code: "media_unavailable", message: "off" },
+    });
+    fromWorker({ type: "mediaToken", requestId: a, credentials });
+
+    await expect(first).resolves.toEqual(credentials);
+    await expect(second).rejects.toMatchObject({
+      name: "SyncRequestError",
+      code: "media_unavailable",
+    });
+  });
+
+  it("отказ на запрос не попадает в onError", async () => {
+    const onError = vi.fn();
+    client.onError(onError);
+    const request = client.requestMediaToken();
+    fromWorker({
+      type: "mediaTokenError",
+      requestId: requestIds()[0],
+      error: { code: "not_joined", message: "?" },
+    });
+    await expect(request).rejects.toThrow();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("без ответа за 10 секунд — media_unavailable", async () => {
+    vi.useFakeTimers();
+    try {
+      const request = client.requestMediaToken();
+      vi.advanceTimersByTime(10_000);
+      await expect(request).rejects.toMatchObject({
+        code: "media_unavailable",
+      });
+      // поздний ответ уже никому не нужен
+      fromWorker({
+        type: "mediaToken",
+        requestId: requestIds()[0],
+        credentials,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("dispose отклоняет ожидающие и новые запросы", async () => {
+    const pending = client.requestMediaToken();
+    client.dispose();
+    await expect(pending).rejects.toMatchObject({ code: "not_joined" });
+    await expect(client.requestMediaToken()).rejects.toMatchObject({
+      code: "not_joined",
+    });
+  });
+
+  it("у заглушки LiveKit нет", async () => {
+    const stub = createStubSyncClient();
+    await expect(stub.requestMediaToken()).rejects.toMatchObject({
+      code: "media_unavailable",
+    });
+    stub.dispose();
+  });
+});
