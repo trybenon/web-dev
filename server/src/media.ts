@@ -3,11 +3,17 @@ import {
   AccessToken,
   RoomConfiguration,
   RoomServiceClient,
+  ServerError,
   TrackSource,
 } from "livekit-server-sdk";
 
 const DEFAULT_TOKEN_TTL_S = 60; // по истечении подключение не рвётся
+/** Сколько LiveKit держит комнату, в которую никто не вошёл. */
 const EMPTY_ROOM_TIMEOUT_S = 60;
+/** Сколько LiveKit держит комнату после ухода последнего участника. */
+const DEPARTURE_TIMEOUT_S = 60;
+/** Паузы перед повторами удаления: первая попытка и до трёх повторов. */
+const CLEANUP_RETRY_DELAYS_MS = [500, 1_000, 2_000];
 
 export interface MediaGrant {
   roomId: RoomId;
@@ -38,12 +44,42 @@ export interface LiveKitConfig {
   apiSecret: string;
   tokenTtlS: number;
 }
+
+/** Что не удалось убрать из LiveKit. */
+export interface MediaCleanupContext {
+  room: string;
+  identity?: string;
+}
+export type MediaErrorReporter = (
+  error: unknown,
+  context: MediaCleanupContext,
+) => void;
+
+/** В журнал сервера — вместе с комнатой и участником. */
+export const logMediaError: MediaErrorReporter = (error, context) => {
+  console.error("LiveKit: не удалось убрать после повторов", context, error);
+};
+
+/** Участника или комнаты в LiveKit уже нет — убирать нечего. */
+function isGone(error: unknown): boolean {
+  // TwirpError из SDK — устаревшее имя этого же класса
+  return (
+    error instanceof ServerError &&
+    (error.code === "not_found" || error.status === 404)
+  );
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export class LiveKitMedia implements MediaService {
   private readonly admin: RoomServiceClient;
 
   constructor(
     private readonly config: LiveKitConfig,
     private readonly now: () => number = Date.now,
+    private readonly onError: MediaErrorReporter = logMediaError,
   ) {
     // серверный API ходит по https, клиенты — по wss
     this.admin = new RoomServiceClient(
@@ -71,10 +107,12 @@ export class LiveKitMedia implements MediaService {
       canSubscribe: true,
       canPublishData: true,
     });
-    // LiveKit создаёт комнату при первом входе: настройки едут в каждом пропуске
+    // createRoom не вызываем: LiveKit создаёт комнату при первом входе
+    // по настройкам из пропуска, поэтому они едут в каждом
     token.roomConfig = new RoomConfiguration({
       maxParticipants: LIMITS.maxPeers,
       emptyTimeout: EMPTY_ROOM_TIMEOUT_S,
+      departureTimeout: DEPARTURE_TIMEOUT_S,
     });
     const issuedAt = this.now();
     return {
@@ -85,14 +123,44 @@ export class LiveKitMedia implements MediaService {
     };
   }
   removeParticipant(roomId: RoomId, peerId: PeerId): void {
-    // как получится: участник мог и не подключаться к LiveKit
-    this.admin
-      .removeParticipant(mediaRoomName(roomId), peerId)
-      .catch(() => undefined);
+    // участник мог и не подключаться к LiveKit — тогда его там просто нет
+    const room = mediaRoomName(roomId);
+    this.cleanup({ room, identity: peerId }, () =>
+      this.admin.removeParticipant(room, peerId),
+    );
   }
 
   closeRoom(roomId: RoomId): void {
-    this.admin.deleteRoom(mediaRoomName(roomId)).catch(() => undefined);
+    const room = mediaRoomName(roomId);
+    this.cleanup({ room }, () => this.admin.deleteRoom(room));
+  }
+
+  /** Повторы идут в фоне: ответ на выход их не ждёт. */
+  private cleanup(
+    context: MediaCleanupContext,
+    operation: () => Promise<unknown>,
+  ): void {
+    void this.retry(context, operation);
+  }
+
+  private async retry(
+    context: MediaCleanupContext,
+    operation: () => Promise<unknown>,
+  ): Promise<void> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await operation();
+        return;
+      } catch (error) {
+        if (isGone(error)) return;
+        const delay = CLEANUP_RETRY_DELAYS_MS[attempt];
+        if (delay === undefined) {
+          this.onError(error, context);
+          return;
+        }
+        await sleep(delay);
+      }
+    }
   }
 }
 export const noMedia: MediaService = {
@@ -102,17 +170,36 @@ export const noMedia: MediaService = {
   closeRoom: () => undefined,
 };
 
-export function mediaFromEnv(env: NodeJS.ProcessEnv): MediaService {
-  const url = env.LIVEKIT_URL;
-  const apiKey = env.LIVEKIT_API_KEY;
-  const apiSecret = env.LIVEKIT_API_SECRET;
-  if (!url || !apiKey || !apiSecret) return noMedia;
-  const rawTtl = env.LIVEKIT_TOKEN_TTL_S;
-  const ttl = rawTtl ? Number(rawTtl) : DEFAULT_TOKEN_TTL_S;
+/** Пусто или не число — срок по умолчанию; число вне 10–3600 — ошибка запуска. */
+function parseTokenTtl(raw: string | undefined): number {
+  if (!raw?.trim()) return DEFAULT_TOKEN_TTL_S;
+  const ttl = Number(raw);
+  if (Number.isNaN(ttl)) {
+    console.warn(
+      `LIVEKIT_TOKEN_TTL_S="${raw}" — не число, берём ${DEFAULT_TOKEN_TTL_S} с`,
+    );
+    return DEFAULT_TOKEN_TTL_S;
+  }
   if (!Number.isInteger(ttl) || ttl < 10 || ttl > 3600) {
     throw new Error(
       "LIVEKIT_TOKEN_TTL_S должен быть целым числом от 10 до 3600",
     );
   }
-  return new LiveKitMedia({ url, apiKey, apiSecret, tokenTtlS: ttl });
+  return ttl;
+}
+
+export function mediaFromEnv(
+  env: NodeJS.ProcessEnv,
+  onError?: MediaErrorReporter,
+): MediaService {
+  const url = env.LIVEKIT_URL;
+  const apiKey = env.LIVEKIT_API_KEY;
+  const apiSecret = env.LIVEKIT_API_SECRET;
+  if (!url || !apiKey || !apiSecret) return noMedia;
+  const ttl = parseTokenTtl(env.LIVEKIT_TOKEN_TTL_S);
+  return new LiveKitMedia(
+    { url, apiKey, apiSecret, tokenTtlS: ttl },
+    undefined,
+    onError,
+  );
 }

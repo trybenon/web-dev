@@ -1,11 +1,24 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import {
   clientExamples,
   parseServerMessage,
   type RoomId,
   type ServerMessage,
 } from "@watch-together/shared";
-import { MediaUnavailableError, type MediaService } from "./media.js";
+import { RoomServiceClient } from "livekit-server-sdk";
+import {
+  LiveKitMedia,
+  MediaUnavailableError,
+  type MediaService,
+} from "./media.js";
 import { RoomService } from "./room-service.js";
 import type { GatewayClient } from "./ws-gateway.js";
 
@@ -734,6 +747,46 @@ describe("RoomService", () => {
       vi.advanceTimersByTime(1_000);
       expect(media.removed).toHaveLength(2);
       expect(media.closed).toEqual([roomId]);
+    });
+
+    it("answers a leave without waiting for LiveKit cleanup retries", async () => {
+      const removeParticipant = vi
+        .spyOn(RoomServiceClient.prototype, "removeParticipant")
+        .mockRejectedValue(new Error("network down"));
+      onTestFinished(() => removeParticipant.mockRestore());
+      const onError = vi.fn();
+      const media = new LiveKitMedia(
+        {
+          url: "wss://watch-together.livekit.cloud",
+          apiKey: "APItest",
+          apiSecret: "secret-secret-secret-secret-secret-1234",
+          tokenTtlS: 60,
+        },
+        () => Date.now(),
+        onError,
+      );
+      service.dispose();
+      service = new RoomService(() => Date.now(), media);
+      const first = create();
+      const roomId = state(first).roomId;
+      const second = client("c2");
+      service.onMessage(second, {
+        type: "room:join",
+        payload: { roomId, name: "Vlad" },
+      });
+      const seen = first.messages.length;
+
+      service.onMessage(second, { type: "room:leave", payload: {} });
+
+      // уход уже разослан, хотя LiveKit ответил ошибкой и повторы впереди
+      expect(second.roomId).toBeNull();
+      expect(first.messages.length).toBeGreaterThan(seen);
+      expect(removeParticipant).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect(removeParticipant).toHaveBeenCalledTimes(4);
+      expect(onError).toHaveBeenCalledTimes(1);
     });
   });
 });

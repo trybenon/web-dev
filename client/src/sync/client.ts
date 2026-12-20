@@ -201,7 +201,6 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
       send({ type: "dispose" });
       disposed = true;
       for (const requestId of [...pendingMedia.keys()]) {
-
         takeMedia(requestId)?.reject(
           new SyncRequestError("not_joined", "Клиент закрыт"),
         );
