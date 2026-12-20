@@ -95,6 +95,6 @@ export type FromWorker =
   | { type: "clock:ping"; t0: number }
   | { type: "player:command"; command: PlayerCommand }
   /** Ответ на mediaToken: пропуск… */
-  | { type: "mediaToken"; requestId: string; credentials: MediaCredentials } // ← новое
+  | { type: "mediaToken"; requestId: string; credentials: MediaCredentials }
   /** …или отказ. В общий поток ошибок комнаты он не попадает. */
   | { type: "mediaTokenError"; requestId: string; error: SyncError };

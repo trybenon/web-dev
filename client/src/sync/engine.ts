@@ -230,7 +230,7 @@ export class SyncEngine {
         // Chrome после фона включает видеодорожку своей перемоткой
         this.controller.hold(this.now(), VISIBLE_HOLD_MS);
         return;
-      case "mediaToken": // ← новое (3 строки)
+      case "mediaToken":
         this.requestMediaToken(message.requestId);
         return;
       case "dispose":

@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import {
   LIMITS,
-  replyTo, // ← новое
+  replyTo,
   type PeerId,
   type RoomId,
 } from "@watch-together/shared";
@@ -88,10 +88,10 @@ export class RoomService {
     const room = this.rooms.get(session.roomId);
     if (!room) return;
     this.publish(room, room.leave(session.peerId, this.now()));
-    this.media.removeParticipant(room.id, session.peerId); // ← для каждого ушедшего
+    this.media.removeParticipant(room.id, session.peerId);
     if (room.size === 0) {
       this.rooms.delete(room.id);
-      this.media.closeRoom(room.id); // ← только когда комната опустела
+      this.media.closeRoom(room.id);
     } else this.publish(room, [room.presenceSync()]);
   }
 

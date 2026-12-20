@@ -136,7 +136,7 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
       case "player:command":
         onCommand?.(message.command);
         return;
-      case "mediaToken": // ← новое отсюда
+      case "mediaToken":
         takeMedia(message.requestId)?.resolve(message.credentials);
         return;
       case "mediaTokenError": {
@@ -201,7 +201,7 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
       send({ type: "dispose" });
       disposed = true;
       for (const requestId of [...pendingMedia.keys()]) {
-        // ← новое (5 строк)
+
         takeMedia(requestId)?.reject(
           new SyncRequestError("not_joined", "Клиент закрыт"),
         );

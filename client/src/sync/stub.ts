@@ -13,7 +13,7 @@ import {
 import type { ErrorCode, RoomId, Playback } from "@watch-together/shared";
 import type {
   PeerView,
-  MediaCredentials, // ← новое
+  MediaCredentials,
   PlayerBridge,
   RoomView,
   SyncClient,
