@@ -18,6 +18,13 @@ import {
   createSyncClient,
 } from "./sync";
 
+vi.mock("./media/check-file", () => ({
+  checkFile: vi.fn().mockResolvedValue({
+    info: null,
+    prediction: { status: "unknown" },
+    probe: "browser-does-not-report",
+  }),
+}));
 vi.mock("./media/fingerprint", async (original) => ({
   ...(await original<typeof import("./media/fingerprint")>()),
   fingerprintFile: vi.fn(),
@@ -126,9 +133,7 @@ describe("file selection and source comparison", () => {
       "Файл совпал",
     );
     await vi.advanceTimersByTimeAsync(4000);
-    expect(player.find('.room-view-source [role="status"]').exists()).toBe(
-      false,
-    );
+    expect(player.find(".room-view-source-match-status").exists()).toBe(false);
     expect(player.get(".room-view-source-name").text()).toBe(
       "Смотрим film.webm · 60 с",
     );
