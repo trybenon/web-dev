@@ -1,0 +1,488 @@
+// @vitest-environment jsdom
+
+import { mount } from "@vue/test-utils";
+import { createPinia, disposePinia } from "pinia";
+import ElementPlus from "element-plus";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  serverExamples,
+  type Fingerprint,
+  type SourceOffer,
+} from "@watch-together/shared";
+import App from "./App.vue";
+import RoomPlayer from "./components/RoomPlayer.vue";
+import { fingerprintFile } from "./media/fingerprint";
+import {
+  createPlayerBridge,
+  createStubSyncClient,
+  createSyncClient,
+} from "./sync";
+
+vi.mock("./media/fingerprint", async (original) => ({
+  ...(await original<typeof import("./media/fingerprint")>()),
+  fingerprintFile: vi.fn(),
+}));
+vi.mock("./sync", async (original) => ({
+  ...(await original<typeof import("./sync")>()),
+  createSyncClient: vi.fn(),
+  createPlayerBridge: vi.fn(),
+}));
+
+const sharedOffer: SourceOffer = serverExamples.sourceState.payload.source;
+const otherFingerprint: Fingerprint = {
+  ...sharedOffer.fingerprint,
+  sizeBytes: sharedOffer.fingerprint.sizeBytes + 1,
+};
+const latencyMs = 1;
+let pinia: ReturnType<typeof createPinia>;
+let app: ReturnType<typeof mount<typeof App>>;
+let client: ReturnType<typeof createStubSyncClient>;
+let blobIndex: number;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.mocked(fingerprintFile)
+    .mockReset()
+    .mockResolvedValue(sharedOffer.fingerprint);
+  pinia = createPinia();
+  client = createStubSyncClient({ latencyMs });
+  vi.mocked(createSyncClient).mockReturnValue(client);
+  vi.mocked(createPlayerBridge).mockReturnValue({
+    unlock: vi.fn().mockResolvedValue(undefined),
+    dispose: vi.fn(),
+    setEnabled: vi.fn(),
+  });
+  blobIndex = 0;
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = vi.fn(() => `blob:selection-${++blobIndex}`);
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  window.history.replaceState(null, "", "/");
+});
+
+afterEach(() => {
+  app?.unmount();
+  disposePinia(pinia);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+async function enterRoom(): Promise<void> {
+  app = mount(App, { global: { plugins: [pinia, ElementPlus] } });
+  await vi.advanceTimersByTimeAsync(latencyMs);
+  await app.get('input[aria-label="Имя"]').setValue("Тест");
+  await app.get("form").trigger("submit");
+  await vi.advanceTimersByTimeAsync(latencyMs);
+}
+
+async function metadata(duration: number): Promise<void> {
+  const video = app.get("video");
+  Object.defineProperty(video.element, "duration", {
+    configurable: true,
+    value: duration,
+  });
+  await video.trigger("loadedmetadata");
+  await vi.advanceTimersByTimeAsync(latencyMs * 3);
+}
+
+async function chooseFile(name = "film.webm", duration = 60): Promise<File> {
+  const file = new File([name], name, { type: "video/webm" });
+  const input = app.get('input[type="file"]');
+  Object.defineProperty(input.element, "files", { value: [file] });
+  await input.trigger("change");
+  await metadata(duration);
+  return file;
+}
+
+async function setSharedSource(
+  durationMs: number | null = 60_000,
+): Promise<void> {
+  client.proposeSource({ ...sharedOffer, durationMs });
+  await vi.advanceTimersByTimeAsync(latencyMs);
+}
+
+describe("file selection and source comparison", () => {
+  it("publishes the first file after metadata is ready and reports its match", async () => {
+    await enterRoom();
+    const propose = vi.spyOn(client, "proposeSource");
+    const report = vi.spyOn(client, "reportSourceMatch");
+    const file = await chooseFile();
+    expect(fingerprintFile).toHaveBeenCalledWith(file);
+    expect(propose).toHaveBeenCalledExactlyOnceWith(
+      {
+        fingerprint: sharedOffer.fingerprint,
+        durationMs: 60_000,
+        fileName: file.name,
+      },
+      null,
+    );
+    expect(report).toHaveBeenCalledWith(1, true);
+    const player = app.get(".room-player");
+    expect(player.get('.room-view-source [role="status"]').text()).toBe(
+      "Файл совпал",
+    );
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(player.find('.room-view-source [role="status"]').exists()).toBe(
+      false,
+    );
+    expect(player.get(".room-view-source-name").text()).toBe(
+      "Смотрим film.webm · 60 с",
+    );
+  });
+
+  it("keeps the room source visible once when no local video is selected", async () => {
+    await enterRoom();
+    await setSharedSource();
+    expect(app.findAll(".room-view-source-name")).toHaveLength(1);
+    expect(app.get(".room-view-source-name").isVisible()).toBe(true);
+    expect(app.get(".room-view-source-name").text()).toContain(
+      sharedOffer.fileName,
+    );
+  });
+
+  it.each([
+    [60, 60_000, "Длительность почти совпадает"],
+    [63, 60_000, "Длительность не совпадает"],
+    [64, 60_000, "Длительность сильно не совпадает"],
+    [NaN, 60_000, "Не удалось сравнить длительность"],
+    [60, null, "Не удалось сравнить длительность"],
+  ])(
+    "warns for duration %s against %s without replacing the room source",
+    async (duration, sharedDuration, message) => {
+      await enterRoom();
+      await setSharedSource(sharedDuration);
+      vi.mocked(fingerprintFile).mockResolvedValue(otherFingerprint);
+      const propose = vi.spyOn(client, "proposeSource");
+      const report = vi.spyOn(client, "reportSourceMatch");
+      await chooseFile("different.webm", duration);
+      expect(app.text()).toContain(message);
+      expect(propose).not.toHaveBeenCalled();
+      expect(report).toHaveBeenCalledWith(1, false);
+      expect(app.getComponent(RoomPlayer).props("synchronizationEnabled")).toBe(
+        false,
+      );
+      await app.get(".room-view-source-confirmation button").trigger("click");
+      await app
+        .get(".room-view-source-confirmation button:last-child")
+        .trigger("click");
+      await vi.advanceTimersByTimeAsync(4000);
+      const warning = app.get(".room-view-source-notice");
+      expect(warning.text()).toBe("!");
+      expect(warning.attributes("aria-label")).toContain(message);
+      expect(warning.attributes("aria-expanded")).toBe("false");
+      await warning.trigger("mouseenter");
+      expect(warning.text()).toContain(message);
+      await warning.trigger("mouseleave");
+      expect(warning.text()).toBe("!");
+      await warning.trigger("focus");
+      expect(warning.text()).toContain(message);
+      await warning.trigger("blur");
+      expect(warning.text()).toBe("!");
+      expect(app.get(".room-view-source-name").text()).toContain(
+        sharedOffer.fileName,
+      );
+      expect(
+        app.get('button[aria-label="Играть"]').attributes("disabled"),
+      ).toBeUndefined();
+      await app.get('button[aria-label="Настройки"]').trigger("click");
+      expect(app.get(".participant-list-mismatch").text()).toContain(
+        "Другой файл",
+      );
+    },
+  );
+
+  it("compares again on a new source revision and publishes only by explicit action", async () => {
+    await enterRoom();
+    await setSharedSource();
+    const report = vi.spyOn(client, "reportSourceMatch");
+    await chooseFile();
+    expect(report).toHaveBeenLastCalledWith(1, true);
+    client.proposeSource({
+      ...sharedOffer,
+      fingerprint: otherFingerprint,
+      durationMs: 60_000,
+      fileName: "new-shared.webm",
+    });
+    await vi.advanceTimersByTimeAsync(latencyMs * 3);
+    expect(report).toHaveBeenLastCalledWith(2, false);
+    expect(fingerprintFile).toHaveBeenCalledTimes(1);
+    expect(
+      app.get(".room-view-source-confirmation").attributes("aria-label"),
+    ).toBe("Продолжить синхронный просмотр с этим файлом?");
+    await app.get(".room-view-source-confirmation button").trigger("click");
+    expect(app.find(".room-view-source-confirmation").exists()).toBe(false);
+    expect(app.get(".room-player").attributes("inert")).toBeUndefined();
+    expect(app.getComponent(RoomPlayer).props("interactionBlocked")).toBe(
+      false,
+    );
+    expect(app.get(".room-view-source-name").text()).toContain(
+      "new-shared.webm",
+    );
+    expect(app.get('.room-view-source [role="status"]').text()).toContain(
+      "Длительность почти совпадает",
+    );
+
+    const propose = vi.spyOn(client, "proposeSource");
+    await app.get('button[aria-label="Сменить видео"]').trigger("click");
+    await chooseFile();
+    await app.get(".room-view-source-confirmation button").trigger("click");
+    await app
+      .get(".room-view-source-confirmation")
+      .get("button")
+      .trigger("click");
+    await vi.advanceTimersByTimeAsync(latencyMs * 3);
+    expect(propose).toHaveBeenCalledWith(
+      expect.objectContaining({ fingerprint: sharedOffer.fingerprint }),
+      2,
+    );
+    expect(report).toHaveBeenLastCalledWith(3, true);
+    expect(app.find(".room-view-source-confirmation").exists()).toBe(false);
+  });
+
+  it("requires new consent but never offers to replace a remotely changed source", async () => {
+    await enterRoom();
+    await setSharedSource();
+    vi.mocked(fingerprintFile).mockResolvedValue(otherFingerprint);
+    await chooseFile("local.webm");
+    expect(app.find(".room-view-source-confirmation").exists()).toBe(true);
+
+    const localSrc = app.get("video").attributes("src");
+    await setSharedSource();
+    expect(
+      app.get(".room-view-source-confirmation").attributes("aria-label"),
+    ).toBe("Продолжить синхронный просмотр с этим файлом?");
+    await app.get(".room-view-source-confirmation button").trigger("click");
+    expect(app.find(".room-view-source-confirmation").exists()).toBe(false);
+    expect(app.get(".room-player").attributes("inert")).toBeUndefined();
+    expect(app.get("video").attributes("src")).toBe(localSrc);
+  });
+
+  it("requires consent for a source changed during fingerprinting without offering to replace it", async () => {
+    await enterRoom();
+    await setSharedSource();
+    let finish!: (value: Fingerprint) => void;
+    vi.mocked(fingerprintFile).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await chooseFile();
+    client.proposeSource({
+      ...sharedOffer,
+      fingerprint: otherFingerprint,
+      fileName: "new-shared.webm",
+    });
+    await vi.advanceTimersByTimeAsync(latencyMs);
+    finish(sharedOffer.fingerprint);
+    await vi.advanceTimersByTimeAsync(latencyMs * 3);
+
+    expect(
+      app.get(".room-view-source-confirmation").attributes("aria-label"),
+    ).toBe("Продолжить синхронный просмотр с этим файлом?");
+    await app.get(".room-view-source-confirmation button").trigger("click");
+    expect(app.find(".room-view-source-confirmation").exists()).toBe(false);
+    expect(app.get(".room-player").attributes("inert")).toBeUndefined();
+    expect(app.get(".room-view-source-name").text()).toContain(
+      "new-shared.webm",
+    );
+    expect(client.getState().source.checks).toContainEqual({
+      peerId: client.getState().room?.you,
+      ok: false,
+    });
+  });
+
+  it("ignores a fingerprint that finishes after choosing another file", async () => {
+    await enterRoom();
+    let finishFirst!: (value: Fingerprint) => void;
+    vi.mocked(fingerprintFile)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFirst = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(otherFingerprint);
+    const propose = vi.spyOn(client, "proposeSource");
+    await chooseFile("first.webm");
+    expect(propose).not.toHaveBeenCalled();
+    await app.get('button[aria-label="Сменить видео"]').trigger("click");
+    await chooseFile("second.webm");
+    finishFirst(sharedOffer.fingerprint);
+    await vi.advanceTimersByTimeAsync(latencyMs * 3);
+    expect(propose).toHaveBeenCalledTimes(1);
+    expect(client.getState().source.source?.fingerprint).toEqual(
+      otherFingerprint,
+    );
+  });
+
+  it("ignores old metadata and a pending fingerprint after leaving a room", async () => {
+    await enterRoom();
+    let finish!: (value: Fingerprint) => void;
+    vi.mocked(fingerprintFile).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const propose = vi.spyOn(client, "proposeSource");
+    await chooseFile();
+    await app.get('button[aria-label="Выйти из комнаты"]').trigger("click");
+    await vi.advanceTimersByTimeAsync(latencyMs);
+    finish(sharedOffer.fingerprint);
+    app
+      .getComponent(RoomPlayer)
+      .vm.$emit("duration-change", "blob:selection-1", 60_000);
+    await vi.advanceTimersByTimeAsync(latencyMs * 3);
+    expect(propose).not.toHaveBeenCalled();
+    expect(client.getState().source.source).toBeNull();
+  });
+
+  it("shows a read error and keeps the selected video available", async () => {
+    await enterRoom();
+    vi.mocked(fingerprintFile).mockRejectedValueOnce(new Error("Read failed"));
+    const propose = vi.spyOn(client, "proposeSource");
+    await chooseFile();
+    expect(app.text()).toContain("Не удалось проверить файл");
+    expect(app.get(".room-player").isVisible()).toBe(true);
+    expect(propose).not.toHaveBeenCalled();
+  });
+
+  it("downloads demo bytes for hashing and aborts the request when selection changes", async () => {
+    await enterRoom();
+    const blob = new Blob(["demo"]);
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, blob: async () => blob });
+    vi.stubGlobal("fetch", fetch);
+    await app
+      .findAll("button")
+      .find((button) => button.text() === "Смотреть демо")!
+      .trigger("click");
+    await metadata(89);
+    expect(fingerprintFile).toHaveBeenCalledWith(blob);
+    expect(client.getState().source.source?.durationMs).toBe(89_000);
+    const signal = fetch.mock.calls[0][1].signal as AbortSignal;
+    await app.get('button[aria-label="Сменить видео"]').trigger("click");
+    expect(signal.aborted).toBe(true);
+  });
+});
+
+it("invalidates a previous positive check when the file is removed", async () => {
+  await enterRoom();
+  await chooseFile();
+  await app.get('button[aria-label="Сменить видео"]').trigger("click");
+  await vi.advanceTimersByTimeAsync(3);
+  expect(client.getState().source.checks).toEqual([]);
+  await app.get('button[aria-label="Настройки"]').trigger("click");
+  expect(app.get(".participant-list-source").text()).toBe("Ещё не сверял");
+});
+it("returns to selection when mismatch consent is declined", async () => {
+  await enterRoom();
+  await setSharedSource();
+  vi.mocked(fingerprintFile).mockResolvedValue(otherFingerprint);
+  await chooseFile();
+  await app
+    .get(".room-view-source-confirmation button:last-child")
+    .trigger("click");
+  expect(app.find(".room-video-selection").exists()).toBe(true);
+  expect(app.get("video").attributes("src")).toBeUndefined();
+});
+it("uses the shared duration for skip commands from a shorter copy", async () => {
+  await enterRoom();
+  await setSharedSource(120000);
+  vi.mocked(fingerprintFile).mockResolvedValue(otherFingerprint);
+  await chooseFile("short.webm", 20);
+  await app.get(".room-view-source-confirmation button").trigger("click");
+  await app
+    .get(".room-view-source-confirmation button:last-child")
+    .trigger("click");
+  client.seek(60000);
+  await vi.advanceTimersByTimeAsync(3);
+  const seek = vi.spyOn(client, "seek");
+  await app.get('button[aria-label="Назад на 15 секунд"]').trigger("click");
+  expect(seek).toHaveBeenLastCalledWith(45000);
+});
+
+it("advances the shared timeline while a shorter copy waits at its end", async () => {
+  await enterRoom();
+  await setSharedSource(120000);
+  vi.mocked(fingerprintFile).mockResolvedValue(otherFingerprint);
+  await chooseFile("short.webm", 20);
+  await app.get(".room-view-source-confirmation button").trigger("click");
+  await app
+    .get(".room-view-source-confirmation button:last-child")
+    .trigger("click");
+  const video = app.get("video");
+  Object.defineProperty(video.element, "ended", {
+    value: true,
+    configurable: true,
+  });
+  video.element.currentTime = 20;
+  await video.trigger("ended");
+  client.seek(60000);
+  await vi.advanceTimersByTimeAsync(3);
+  const slider = app.get(".room-view-seek");
+  expect((slider.element as HTMLInputElement).valueAsNumber).toBe(60);
+  await slider.setValue("80");
+  await slider.trigger("change");
+  await vi.advanceTimersByTimeAsync(3);
+  client.play();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect((slider.element as HTMLInputElement).valueAsNumber).toBeGreaterThan(
+    80,
+  );
+  expect(app.text()).toContain("Выбранное видео закончилось");
+});
+
+it("keeps a warning open while hovered and restarts its timer after a new selection", async () => {
+  await enterRoom();
+  await setSharedSource();
+  vi.mocked(fingerprintFile).mockResolvedValue(otherFingerprint);
+  await chooseFile();
+  const warning = app.get(".room-view-source-notice");
+  await warning.trigger("mouseenter");
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(warning.text()).toContain("Длительность почти совпадает");
+  await warning.trigger("mouseleave");
+  expect(warning.text()).toBe("!");
+  await app.get('button[aria-label="Сменить видео"]').trigger("click");
+  await chooseFile("new.webm");
+  const replacement = app.get(".room-view-source-notice");
+  expect(replacement.text()).toContain("Длительность почти совпадает");
+  await vi.advanceTimersByTimeAsync(2990);
+  expect(replacement.attributes("aria-expanded")).toBe("true");
+  await vi.advanceTimersByTimeAsync(20);
+  expect(replacement.text()).toBe("!");
+});
+
+it("keeps a hovered warning stationary while the controls timer would expire", async () => {
+  await enterRoom();
+  await setSharedSource();
+  vi.mocked(fingerprintFile).mockResolvedValue(otherFingerprint);
+  await chooseFile();
+  await app.get(".room-view-source-confirmation button").trigger("click");
+  await app
+    .get(".room-view-source-confirmation button:last-child")
+    .trigger("click");
+  await vi.advanceTimersByTimeAsync(3000);
+  const player = app.get(".room-player"),
+    warning = app.get(".room-view-source-notice");
+  await warning.trigger("mouseenter");
+  await warning.trigger("mousemove");
+  expect(player.classes()).not.toContain("room-player-controls-visible");
+  await player.trigger("mousemove");
+  await warning.trigger("mousemove");
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(player.classes()).toContain("room-player-controls-visible");
+  expect(warning.attributes("aria-expanded")).toBe("true");
+  await warning.trigger("mouseleave");
+  await player.trigger("mousemove");
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(player.classes()).not.toContain("room-player-controls-visible");
+  expect(warning.text()).toBe("!");
+});

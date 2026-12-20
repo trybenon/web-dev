@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from "vue";
 import { ElMessage } from "element-plus";
 import type { RoomView } from "../sync";
-import type { Fingerprint } from "@watch-together/shared";
+import type { Fingerprint, SourceOffer } from "@watch-together/shared";
+import { compareFingerprints, fingerprintFile } from "../media/fingerprint";
+import { useRoomStore } from "../useRoomStore";
 
 import RoomPlayer from "./RoomPlayer.vue";
 import RoomVideoSelection from "./RoomVideoSelection.vue";
@@ -19,6 +28,8 @@ const emit = defineEmits<{ leave: [] }>();
 
 const settingsOpen = ref(false);
 const player = useTemplateRef<InstanceType<typeof RoomPlayer>>("player");
+const roomStore = useRoomStore();
+const source = computed(() => roomStore.state.source.source);
 
 const demoUrl = "/media/demo.webm";
 
@@ -26,10 +37,17 @@ type SelectedVideo =
   { kind: "demo" } | { kind: "local"; file: File; url: string };
 
 const selectedVideo = ref<SelectedVideo | null>(null);
-const localFingerprint = ref<Fingerprint | null>(null);
+// Отпечаток передаётся воркеру, поэтому его поля должны оставаться обычными объектами.
+const localFingerprint = shallowRef<Fingerprint | null>(null);
 const isFingerprintLoading = ref(false);
 const fingerprintError = ref<string | null>(null);
 const localDurationMs = ref<number | null>(null);
+const metadataReady = ref(false);
+const proposalPending = ref(false);
+const sourceError = ref<string | null>(null);
+const sourcePromptRev = ref<number | null>(null);
+const acceptedSourceRev = ref<number | null>(null);
+const sharedQuestionRev = ref<number | null>(null);
 
 const videoUrl = computed(() => {
   if (selectedVideo.value?.kind === "demo") return demoUrl;
@@ -39,10 +57,6 @@ const videoUrl = computed(() => {
 function setSelectedVideo(next: SelectedVideo | null): void {
   const previous = selectedVideo.value;
   selectedVideo.value = next;
-  localFingerprint.value = null;
-  isFingerprintLoading.value = false;
-  fingerprintError.value = null;
-  localDurationMs.value = null;
 
   if (previous?.kind === "local") {
     URL.revokeObjectURL(previous.url);
@@ -57,6 +71,297 @@ function selectFile(file: File): void {
 function selectDemo(): void {
   setSelectedVideo({ kind: "demo" });
 }
+
+watch(
+  selectedVideo,
+  async (selection, _, onCleanup) => {
+    const roomId = roomStore.room?.roomId;
+    const abort = new AbortController();
+    let cancelled = false;
+    onCleanup(() => {
+      cancelled = true;
+      abort.abort();
+    });
+    acceptedSourceRev.value = null;
+    sharedQuestionRev.value = null;
+    localFingerprint.value = null;
+    localDurationMs.value = null;
+    metadataReady.value = false;
+    fingerprintError.value = null;
+    sourceError.value = null;
+    proposalPending.value = false;
+    // Подтверждение относится к источнику комнаты на момент своего выбора.
+    sourcePromptRev.value = selection ? (source.value?.rev ?? null) : null;
+    isFingerprintLoading.value = !!selection;
+    if (!selection) return;
+
+    try {
+      let blob: Blob;
+      if (selection.kind === "local") {
+        blob = selection.file;
+      } else {
+        const response = await fetch(demoUrl, { signal: abort.signal });
+        if (!response.ok) throw new Error("Не удалось загрузить демо");
+        blob = await response.blob();
+      }
+      const fingerprint = await fingerprintFile(blob);
+      if (
+        !cancelled &&
+        selectedVideo.value === selection &&
+        roomStore.room?.roomId === roomId
+      ) {
+        localFingerprint.value = fingerprint;
+      }
+    } catch {
+      if (
+        !cancelled &&
+        selectedVideo.value === selection &&
+        roomStore.room?.roomId === roomId
+      ) {
+        fingerprintError.value =
+          "Не удалось проверить файл. Выберите видео заново.";
+      }
+    } finally {
+      if (
+        !cancelled &&
+        selectedVideo.value === selection &&
+        roomStore.room?.roomId === roomId
+      ) {
+        isFingerprintLoading.value = false;
+      }
+    }
+  },
+  { flush: "sync" },
+);
+
+function handleDurationChange(src: string, durationMs: number | null): void {
+  if (!videoUrl.value || src !== new URL(videoUrl.value, document.baseURI).href)
+    return;
+  localDurationMs.value = durationMs;
+  metadataReady.value = true;
+}
+
+const localOffer = computed<SourceOffer | null>(() => {
+  const selection = selectedVideo.value;
+  if (!selection || !localFingerprint.value || !metadataReady.value)
+    return null;
+  return {
+    fingerprint: localFingerprint.value,
+    durationMs: localDurationMs.value,
+    fileName:
+      selection.kind === "demo"
+        ? "Демо · Grand Theft Auto VI Launch Trailer"
+        : selection.file.name.slice(0, 255) || "Видео",
+  };
+});
+
+const comparison = computed(() => {
+  if (!selectedVideo.value || !localFingerprint.value || !source.value)
+    return null;
+  return compareFingerprints(
+    {
+      fingerprint: localFingerprint.value,
+      durationMs: localDurationMs.value,
+    },
+    source.value,
+  );
+});
+
+const needsConsent = computed(
+  () =>
+    !!(
+      localOffer.value &&
+      source.value &&
+      comparison.value?.kind !== "match" &&
+      acceptedSourceRev.value !== source.value.rev
+    ),
+);
+const showSharedQuestion = computed(
+  () => !!(source.value && source.value.rev === sharedQuestionRev.value),
+);
+const showSourcePrompt = computed(
+  () => needsConsent.value || showSharedQuestion.value,
+);
+const synchronizationEnabled = computed(
+  () =>
+    !!(
+      localOffer.value &&
+      source.value &&
+      !showSourcePrompt.value &&
+      (comparison.value?.kind === "match" ||
+        acceptedSourceRev.value === source.value.rev)
+    ),
+);
+const severeMismatch = computed(
+  () =>
+    comparison.value?.kind === "mismatch" &&
+    comparison.value.duration === "different",
+);
+
+function acceptMismatch(): void {
+  if (!source.value) return;
+  acceptedSourceRev.value = source.value.rev;
+  if (sourcePromptRev.value === source.value.rev)
+    sharedQuestionRev.value = source.value.rev;
+  sourcePromptRev.value = null;
+  if (!showSharedQuestion.value) player.value?.unlockPlayer();
+}
+function keepSharedSource(): void {
+  sharedQuestionRev.value = null;
+  player.value?.unlockPlayer();
+}
+
+function proposeLocalSource(): void {
+  const offer = localOffer.value;
+  if (
+    !offer ||
+    proposalPending.value ||
+    roomStore.connection !== "online" ||
+    roomStore.room?.roomId !== props.room?.roomId
+  )
+    return;
+  sourceError.value = null;
+  proposalPending.value = true;
+  roomStore.proposeSource(offer, source.value?.rev ?? null);
+}
+
+watch(
+  [
+    localOffer,
+    () => source.value?.rev,
+    () => roomStore.connection,
+    () => roomStore.room?.roomId,
+  ],
+  ([offer]) => {
+    if (
+      !props.room ||
+      roomStore.connection !== "online" ||
+      roomStore.room?.roomId !== props.room.roomId
+    )
+      return;
+    const currentSource = source.value;
+    if (!offer) {
+      if (currentSource) roomStore.reportSourceMatch(currentSource.rev, null);
+      return;
+    }
+    if (!currentSource) {
+      if (!proposalPending.value) proposeLocalSource();
+      return;
+    }
+    proposalPending.value = false;
+    sourceError.value = null;
+    const result = compareFingerprints(offer, currentSource);
+    if (result.kind !== "incomparable") {
+      roomStore.reportSourceMatch(currentSource.rev, result.kind === "match");
+    }
+  },
+  { flush: "post" },
+);
+
+watch(
+  () => roomStore.error,
+  (error) => {
+    if (error && proposalPending.value) {
+      proposalPending.value = false;
+      sourceError.value =
+        "Не удалось сменить общий источник. Попробуйте ещё раз.";
+    }
+  },
+);
+
+watch(
+  () => roomStore.connection,
+  (connection) => {
+    if (connection !== "online") proposalPending.value = false;
+  },
+);
+
+const sourceNotice = computed(() => {
+  if (!selectedVideo.value) return "";
+  if (fingerprintError.value) return fingerprintError.value;
+  if (isFingerprintLoading.value) return "Проверяем файл…";
+  if (!metadataReady.value) return "Получаем длительность видео…";
+  if (sourceError.value) return sourceError.value;
+  if (roomStore.connection !== "online")
+    return "Сверим файл после восстановления связи";
+  if (proposalPending.value) return "Устанавливаем источник комнаты…";
+  const result = comparison.value;
+  if (!result) return "Общий источник комнаты ещё не выбран";
+  if (result.kind === "match") return "Файл совпал";
+  if (result.kind === "incomparable") return "Не удалось сравнить файлы";
+  if (result.duration === "near")
+    return "Длительность почти совпадает. Возможно, другая раздача, возможен сдвиг.";
+  if (result.duration === "similar")
+    return "Длительность не совпадает. Возможно, другая раздача, возможен большой сдвиг, могут быть неудобства с просмотром.";
+  if (result.duration === "different")
+    return "Длительность сильно не совпадает. Возможно, выбран другой файл, могут быть неудобства с просмотром.";
+  return "Не удалось сравнить длительность. Возможны неудобства с синхронным просмотром.";
+});
+
+const showMatchNotice = ref(false);
+
+watch(sourceNotice, (notice, _, onCleanup) => {
+  showMatchNotice.value = notice === "Файл совпал";
+  if (!showMatchNotice.value) return;
+  const timer = window.setTimeout(() => {
+    showMatchNotice.value = false;
+  }, 3000);
+  onCleanup(() => window.clearTimeout(timer));
+});
+
+const visibleSourceNotice = computed(() =>
+  sourceNotice.value === "Файл совпал" && !showMatchNotice.value
+    ? ""
+    : sourceNotice.value,
+);
+
+const collapsibleSourceNotice = computed(
+  () =>
+    comparison.value?.kind === "mismatch" &&
+    metadataReady.value &&
+    !isFingerprintLoading.value &&
+    !fingerprintError.value &&
+    !sourceError.value &&
+    roomStore.connection === "online" &&
+    !proposalPending.value,
+);
+const warningElapsed = ref(false);
+const warningHovered = ref(false);
+const warningFocused = ref(false);
+const warningPinned = ref(false);
+const warningExpanded = computed(
+  () =>
+    !warningElapsed.value ||
+    warningHovered.value ||
+    warningFocused.value ||
+    warningPinned.value,
+);
+watch(
+  [sourceNotice, () => source.value?.rev, selectedVideo],
+  (_, __, onCleanup) => {
+    warningElapsed.value = false;
+    warningPinned.value = false;
+    if (!collapsibleSourceNotice.value) {
+      warningHovered.value = false;
+      warningFocused.value = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      warningElapsed.value = true;
+    }, 3000);
+    onCleanup(() => window.clearTimeout(timer));
+  },
+);
+
+const sourceDescription = computed(() => {
+  const current = source.value;
+  if (!current) return "";
+  const duration =
+    current.durationMs === null
+      ? ""
+      : ` · ${Math.round(current.durationMs / 1000)} с`;
+  return `Смотрим ${current.fileName}${duration}`;
+});
 
 const videoVolume = ref(100);
 let lastAudibleVolume = 100;
@@ -135,10 +440,117 @@ onBeforeUnmount(() => {
           :src="videoUrl"
           :is-demo="selectedVideo?.kind === 'demo'"
           :volume="videoVolume"
-        />
+          :synchronization-enabled="synchronizationEnabled"
+          :interaction-blocked="showSourcePrompt"
+          @duration-change="handleDurationChange"
+        >
+          <template #source-notices>
+            <div
+              v-if="videoUrl && (sourceDescription || visibleSourceNotice)"
+              class="room-view-source"
+            >
+              <div v-if="visibleSourceNotice" role="status">
+                <button
+                  v-if="collapsibleSourceNotice"
+                  type="button"
+                  class="room-view-source-notice"
+                  :class="{
+                    'room-view-source-warning': severeMismatch,
+                    'room-view-source-notice-collapsed': !warningExpanded,
+                  }"
+                  :aria-label="visibleSourceNotice"
+                  :aria-expanded="warningExpanded"
+                  @mouseenter="warningHovered = true"
+                  @mouseleave="
+                    warningHovered = false;
+                    warningPinned = false;
+                  "
+                  @focus="warningFocused = true"
+                  @blur="
+                    warningFocused = false;
+                    warningPinned = false;
+                  "
+                  @mousedown.prevent
+                  @click="warningPinned = !warningPinned"
+                >
+                  <span v-if="warningExpanded">{{ visibleSourceNotice }}</span>
+                  <span v-else aria-hidden="true">!</span>
+                </button>
+                <p v-else>{{ visibleSourceNotice }}</p>
+              </div>
+              <p v-if="sourceDescription" class="room-view-source-name">
+                {{ sourceDescription }}
+              </p>
+            </div>
+          </template>
+          <template #confirmation>
+            <div v-if="showSourcePrompt" class="room-view-source-overlay">
+              <div
+                class="room-view-source-confirmation"
+                role="group"
+                :aria-label="
+                  needsConsent
+                    ? 'Продолжить синхронный просмотр с этим файлом?'
+                    : 'Сделать общим для комнаты?'
+                "
+              >
+                <template v-if="needsConsent">
+                  <p :class="{ 'room-view-source-warning': severeMismatch }">
+                    {{ sourceNotice }}
+                  </p>
+                  <p>Продолжить синхронный просмотр с этим файлом?</p>
+                  <div class="room-view-source-confirmation-actions">
+                    <el-button native-type="button" @click="acceptMismatch"
+                      >Да</el-button
+                    >
+                    <el-button
+                      native-type="button"
+                      @click="setSelectedVideo(null)"
+                      >Выбрать другой файл</el-button
+                    >
+                  </div>
+                </template>
+                <template v-else>
+                  <p>Сделать общим для комнаты?</p>
+                  <p v-if="sourceError" role="alert">{{ sourceError }}</p>
+                  <div class="room-view-source-confirmation-actions">
+                    <el-button
+                      native-type="button"
+                      :disabled="
+                        roomStore.connection !== 'online' || proposalPending
+                      "
+                      @click="proposeLocalSource"
+                      >Да</el-button
+                    >
+                    <el-button
+                      native-type="button"
+                      :disabled="proposalPending"
+                      @click="keepSharedSource"
+                      >Нет</el-button
+                    >
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+        </RoomPlayer>
+
+        <div
+          v-if="room && !videoUrl && sourceDescription"
+          class="room-view-source"
+        >
+          <p class="room-view-source-name">{{ sourceDescription }}</p>
+        </div>
       </div>
 
       <div class="room-view-toolbar">
+        <el-button
+          v-if="!source && localOffer && sourceError"
+          native-type="button"
+          :disabled="roomStore.connection !== 'online' || proposalPending"
+          @click="proposeLocalSource"
+          >Повторить</el-button
+        >
         <div class="room-view-toolbar-left">
           <el-tooltip
             content="Выйти"
@@ -214,6 +626,7 @@ onBeforeUnmount(() => {
     <RoomSettings
       v-if="settingsOpen && room"
       :room="room"
+      :source="roomStore.state.source"
       @close="settingsOpen = false"
       :volume="videoVolume"
       @volume-change="setVideoVolume"

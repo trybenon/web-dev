@@ -15,10 +15,11 @@ export type FingerprintComparison =
   | { kind: "incomparable" }
   | {
       kind: "mismatch";
-      duration: "similar" | "different" | "unknown";
+      duration: "near" | "similar" | "different" | "unknown";
     };
 
-const DURATION_TOLERANCE_MS = 1_000;
+export const DURATION_NEAR_MS = 2_000;
+export const DURATION_SIMILAR_RATIO = 0.05;
 
 export async function fingerprintFile(file: Blob): Promise<Fingerprint> {
   const length = Math.min(file.size, SAMPLE_BYTES);
@@ -56,13 +57,23 @@ export function compareFingerprints(
     return { kind: "match" };
   }
 
-  if (left.durationMs === null || right.durationMs === null) {
+  if (
+    left.durationMs === null ||
+    right.durationMs === null ||
+    left.durationMs <= 0 ||
+    right.durationMs <= 0
+  ) {
     return { kind: "mismatch", duration: "unknown" };
   }
 
   const gap = Math.abs(left.durationMs - right.durationMs);
   return {
     kind: "mismatch",
-    duration: gap <= DURATION_TOLERANCE_MS ? "similar" : "different",
+    duration:
+      gap <= DURATION_NEAR_MS
+        ? "near"
+        : gap / right.durationMs <= DURATION_SIMILAR_RATIO
+          ? "similar"
+          : "different",
   };
 }

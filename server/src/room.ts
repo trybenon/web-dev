@@ -205,7 +205,12 @@ export class Room {
         if (status !== "paused") {
           return [];
         }
-        return this.start(this.state.positionMs, peerId, "buffering", now);
+        const durationMs = this.source?.durationMs;
+        const positionMs =
+          durationMs != null && this.state.positionMs >= durationMs
+            ? 0
+            : this.state.positionMs;
+        return this.start(positionMs, peerId, "buffering", now);
       }
       case "pause": {
         if (status === "paused") return [];
@@ -241,11 +246,27 @@ export class Room {
     return this.release(now);
   }
 
-  /** Адаптер зовёт регулярно: истёк ли дедлайн барьера. */
+  /** Адаптер зовёт регулярно: истёк ли дедлайн барьера или закончился фильм. */
   tick(now: number): Outbound[] {
-    if (!this.barrier || now < this.barrier.deadline) return [];
-    // не дождались: стартуем без отставших, они догонят сами
-    return this.startPlaying(this.state.positionMs, this.state.setBy, now);
+    if (this.barrier && now >= this.barrier.deadline) {
+      // не дождались: стартуем без отставших, они догонят сами
+      return this.startPlaying(this.state.positionMs, this.state.setBy, now);
+    }
+
+    const durationMs = this.source?.durationMs;
+    if (
+      this.state.status !== "playing" ||
+      durationMs == null ||
+      this.positionAt(now) < durationMs
+    )
+      return [];
+
+    return this.commit({
+      status: "paused",
+      positionMs: durationMs,
+      anchorServerTime: now,
+      setBy: null,
+    });
   }
   /** Готовность и связь всех участников — адаптер рассылает раз в секунду. */
   presenceSync(): Outbound {
@@ -259,9 +280,20 @@ export class Room {
     }
     return { to: "all", msg: { type: "presence:sync", payload: { peers } } };
   }
-  proposeSource(peerId: PeerId, offer: SourceOffer, now: number): Outbound[] {
+  proposeSource(
+    peerId: PeerId,
+    offer: SourceOffer,
+    now: number,
+    expectedSourceRev?: number | null,
+  ): Outbound[] {
     if (!this.members.has(peerId)) {
       return [error(peerId, "not_joined", "Сначала войдите в комнату")];
+    }
+    if (
+      expectedSourceRev !== undefined &&
+      expectedSourceRev !== (this.source?.rev ?? null)
+    ) {
+      return [{ to: peerId, msg: this.sourceState() }];
     }
     this.source = {
       ...offer,
@@ -282,7 +314,12 @@ export class Room {
     ];
   }
 
-  matchSource(peerId: PeerId, sourceRev: number, ok: boolean): Outbound[] {
+  matchSource(
+    peerId: PeerId,
+    sourceRev: number,
+    ok: boolean | null,
+    now = this.state.anchorServerTime,
+  ): Outbound[] {
     if (!this.members.has(peerId)) {
       return [error(peerId, "not_joined", "Сначала войдите в комнату")];
     }
@@ -291,9 +328,9 @@ export class Room {
     // от каждого участника одна сверка: новая заменяет прежнюю
     this.checks = [
       ...this.checks.filter((c) => c.peerId !== peerId),
-      { peerId, ok },
+      ...(ok === null ? [] : [{ peerId, ok }]),
     ];
-    return [{ to: "all", msg: this.sourceState() }];
+    return [{ to: "all", msg: this.sourceState() }, ...this.release(now)];
   }
 
   // ─── внутреннее ───────────────────────────────────────────────────
@@ -437,7 +474,11 @@ export class Room {
 
   /** Держит ли участник старт: наблюдатель без файла комнату не держит. */
   private holds(m: Member): boolean {
-    return m.connection === "online" && m.presence?.hasSource === true;
+    return (
+      m.connection === "online" &&
+      m.presence?.hasSource === true &&
+      (!this.source || this.checks.some((c) => c.peerId === m.peerId && c.ok))
+    );
   }
 
   private isReady(m: Member): boolean {

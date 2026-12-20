@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 
 test("serves and decodes the demo in Chromium", async ({ page, request }) => {
   await page.goto("/");
@@ -159,6 +159,10 @@ test("keeps fullscreen, keyboard seeking and controls after extracting the playe
     .toBe(true);
   await page.mouse.move(0, 0);
   await expect(controls).toBeHidden();
+
+  await player.hover({ position: { x: 10, y: 10 } });
+  await expect(controls).toBeVisible();
+  await expect(controls).toBeHidden();
 });
 
 test("can replace a local video with demo and restores volume after muting", async ({
@@ -171,11 +175,7 @@ test("can replace a local video with demo and restores volume after muting", asy
   await page.getByRole("button", { name: "Создать комнату" }).click();
   await page
     .locator('input[type="file"]')
-    .setInputFiles(
-      fileURLToPath(
-        new URL("../client/public/media/demo.webm", import.meta.url),
-      ),
-    );
+    .setInputFiles(resolve("client/public/media/demo.webm"));
 
   const video = page.locator(".room-player video");
   await expect(video).toBeVisible();

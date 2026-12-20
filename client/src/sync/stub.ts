@@ -270,8 +270,13 @@ export function createStubSyncClient(options: StubOptions = {}): SyncClient {
       });
     },
 
-    proposeSource(offer) {
+    proposeSource(offer, expectedSourceRev) {
       inRoom((room, prev) => {
+        if (
+          expectedSourceRev !== undefined &&
+          expectedSourceRev !== (state.source.source?.rev ?? null)
+        )
+          return;
         const rev = (state.source.source?.rev ?? 0) + 1;
         update({
           source: {
@@ -292,7 +297,7 @@ export function createStubSyncClient(options: StubOptions = {}): SyncClient {
             source,
             checks: [
               ...checks.filter((c) => c.peerId !== room.you),
-              { peerId: room.you, ok },
+              ...(ok === null ? [] : [{ peerId: room.you, ok }]),
             ],
           },
         });

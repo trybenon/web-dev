@@ -34,7 +34,10 @@ export const SourceInfoSchema = SourceOfferSchema.extend({
 // клиент → сервер
 export const SourceProposeSchema = defineMessage(
   "source:propose",
-  SourceOfferSchema,
+  SourceOfferSchema.extend({
+    /** Применить только к этой ревизии; null — источник ещё не выбран. */
+    expectedSourceRev: RevSchema.nullable().optional(),
+  }),
 );
 
 export const SourceMatchedSchema = defineMessage(
@@ -42,7 +45,7 @@ export const SourceMatchedSchema = defineMessage(
   z.object({
     /** С каким источником сверялись. Устаревший ответ сервер отбрасывает. */
     sourceRev: RevSchema,
-    ok: z.boolean(),
+    ok: z.boolean().nullable(),
   }),
 );
 

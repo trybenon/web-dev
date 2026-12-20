@@ -1,4 +1,6 @@
 .room-player {
+  --play-size: clamp(62px, 14vw, 124px);
+
   position: absolute;
   inset: 0;
 }
@@ -63,8 +65,6 @@
 }
 
 .room-view-player-buttons {
-  --play-size: clamp(62px, 14vw, 124px);
-
   position: absolute;
   inset: 0;
   display: flex;
@@ -126,7 +126,9 @@
   z-index: 1;
   inset-inline-end: 12px;
   inset-block-end: 12px;
-  max-width: calc(100% - 24px);
+  max-width: calc(50% - 24px);
+  overflow-wrap: anywhere;
+  text-align: start;
   margin: 0;
   padding: 5px 9px;
   border-radius: 6px;
@@ -137,9 +139,32 @@
   transition: transform 150ms ease;
 }
 
-.room-player:is(:hover, :focus-visible, :has(:focus-visible))
+.room-player:is(
+    .room-player-controls-visible,
+    :focus-visible,
+    :has(:focus-visible)
+  )
   .room-view-playback-notice {
   transform: translateY(-36px);
+}
+
+.room-view-ended-notice {
+  inset-inline: 50% auto;
+  inset-block: 50% auto;
+  width: max-content;
+  max-width: min(560px, calc(100% - 24px));
+  box-sizing: border-box;
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.room-player:is(
+    .room-player-controls-visible,
+    :focus-visible,
+    :has(:focus-visible)
+  )
+  .room-view-ended-notice {
+  transform: translate(-50%, calc(-100% - var(--play-size) / 2 - 16px));
 }
 
 @media (prefers-reduced-motion: reduce) {

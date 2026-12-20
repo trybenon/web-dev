@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { computed, onScopeDispose, shallowRef } from "vue";
+import type { SourceOffer } from "@watch-together/shared";
 import {
   createPlayerBridge,
   createSyncClient,
@@ -55,15 +56,30 @@ export const useRoomStore = defineStore("room", () => {
 
   function seekBy(deltaMs: number, durationMs: number): void {
     const playback = state.value.playback;
-    if (!playback || durationMs <= 0) return;
+    const end = state.value.source.source?.durationMs ?? durationMs;
+    if (!playback || end <= 0) return;
 
     const currentMs = positionAt(playback, client.serverNow());
-    const targetMs = Math.min(durationMs, Math.max(0, currentMs + deltaMs));
+    const targetMs = Math.min(end, Math.max(0, currentMs + deltaMs));
     seek(Math.round(targetMs));
   }
 
   function serverNow(): number {
     return client.serverNow();
+  }
+
+  function proposeSource(
+    offer: SourceOffer,
+    expectedSourceRev?: number | null,
+  ): void {
+    if (!room.value || connection.value !== "online") return;
+    error.value = null;
+    client.proposeSource(offer, expectedSourceRev);
+  }
+
+  function reportSourceMatch(sourceRev: number, ok: boolean | null): void {
+    if (!room.value || connection.value !== "online") return;
+    client.reportSourceMatch(sourceRev, ok);
   }
 
   onScopeDispose(() => {
@@ -86,5 +102,7 @@ export const useRoomStore = defineStore("room", () => {
     seek,
     seekBy,
     serverNow,
+    proposeSource,
+    reportSourceMatch,
   };
 });

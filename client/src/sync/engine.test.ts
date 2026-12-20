@@ -613,6 +613,48 @@ describe("SyncEngine: комната", () => {
       ok: true,
     });
   });
+
+  it("отбрасывает сверки из другой комнаты и не ставит их в очередь при обрыве", () => {
+    connect();
+    joinExample();
+    const offer = serverExamples.sourceState.payload.source;
+    engine.handle({
+      type: "proposeSource",
+      offer,
+      roomId: "old-room",
+      expectedSourceRev: null,
+    });
+    engine.handle({
+      type: "reportSourceMatch",
+      sourceRev: 1,
+      ok: true,
+      roomId: "old-room",
+    });
+    expect(socket().ofType("source:propose")).toHaveLength(0);
+    expect(socket().ofType("source:matched")).toHaveLength(0);
+    engine.handle({
+      type: "proposeSource",
+      offer,
+      roomId: "k7f3q",
+      expectedSourceRev: null,
+    });
+    expect(socket().ofType("source:propose")[0].payload).toMatchObject({
+      expectedSourceRev: null,
+    });
+    socket().drop();
+    engine.handle({
+      type: "reportSourceMatch",
+      sourceRev: 1,
+      ok: false,
+      roomId: "k7f3q",
+    });
+    engine.handle({ type: "proposeSource", offer, roomId: "k7f3q" });
+    vi.advanceTimersByTime(375);
+    socket().open();
+    calibrate();
+    expect(socket().ofType("source:matched")).toHaveLength(0);
+    expect(socket().ofType("source:propose")).toHaveLength(0);
+  });
 });
 
 describe("SyncEngine: плеер", () => {
@@ -688,6 +730,7 @@ describe("SyncEngine: плеер", () => {
       deviationMs: 0, // стоим там же, где комната
     });
     engine.handle({ type: "player:applied", rev: 0 });
+    vi.advanceTimersByTime(100);
     expect(reports()[1].payload.appliedRev).toBe(0);
     engine.handle({ type: "player:applied", rev: 99 }); // не та ревизия
     expect(reports()).toHaveLength(2);
@@ -712,6 +755,7 @@ describe("SyncEngine: плеер", () => {
       type: "player:media",
       media: media({ hasSource: false, readyState: 0 }),
     });
+    vi.advanceTimersByTime(100);
     const reports = socket().ofType("presence:update");
     expect(reports[reports.length - 1].payload).toMatchObject({
       hasSource: false,
@@ -742,6 +786,7 @@ describe("SyncEngine: плеер", () => {
       type: "player:media",
       media: media({ playerState: "buffering", positionMs: 1_000, atMain }),
     });
+    vi.advanceTimersByTime(100);
     expect(last()?.deviationMs).toBe(2_300);
     expect(commands().some((c) => c.kind === "seek")).toBe(false);
   });
@@ -805,6 +850,7 @@ describe("SyncEngine: плеер", () => {
       type: "player:media",
       media: media({ playerState: "seeking", positionMs: 1_000 }),
     });
+    vi.advanceTimersByTime(100);
     expect(last()?.deviationMs).toBe(2_000);
     // старт через 5 с: до него комната стоит на 3 с, как и плеер
     socket().receive({
@@ -815,6 +861,7 @@ describe("SyncEngine: плеер", () => {
       type: "player:media",
       media: media({ positionMs: 3_000 }),
     });
+    vi.advanceTimersByTime(100);
     expect(last()?.deviationMs).toBe(0);
   });
 
@@ -974,8 +1021,9 @@ describe("SyncEngine: контур подстройки", () => {
     expect(framesUntilDecision(5)).toEqual([{ kind: "rate", rate: 1 }]);
   });
 
-  it("файл не совпал с источником комнаты — контур плеер не трогает", () => {
+  it("без согласия контур молчит, после согласия корректирует несовпавшую копию", () => {
     startPlaying();
+    engine.handle({ type: "player:enabled", enabled: false });
     const source = serverExamples.sourceState.payload.source;
     socket().receive({
       type: "source:state",
@@ -985,16 +1033,58 @@ describe("SyncEngine: контур подстройки", () => {
     vi.advanceTimersByTime(1_000); // кадров нет, но и спрашивать незачем
     expect(sampleRequests()).toBe(before);
     expect(framesUntilDecision(900, 1_000)).toEqual([]);
-    // сверка прошла: замеры с чужим файлом не в счёт, контур снова работает
+    // Согласие не меняет честный результат сверки.
+    engine.handle({ type: "player:enabled", enabled: true });
     socket().receive({
       type: "source:state",
-      payload: { source, checks: [{ peerId: "peer-petya", ok: true }] },
+      payload: { source, checks: [{ peerId: "peer-petya", ok: false }] },
     });
     expect(framesUntilDecision(0, 300)).toEqual([]);
     expect(framesUntilDecision(900).map((c) => c.kind)).toEqual([
       "rate",
       "seek",
     ]);
+  });
+
+  it("несовпадение файла отменяет уже применённую поправку скорости", () => {
+    startPlaying();
+    expect(framesUntilDecision(100)).toEqual([{ kind: "rate", rate: 1.02 }]);
+    const before = commands().length;
+    socket().receive({
+      type: "source:state",
+      payload: {
+        source: serverExamples.sourceState.payload.source,
+        checks: [{ peerId: "peer-petya", ok: false }],
+      },
+    });
+    expect(commands().slice(before)).toEqual([{ kind: "rate", rate: 1 }]);
+    expect(framesUntilDecision(900, 1_000).some((c) => c.kind === "seek")).toBe(
+      true,
+    );
+  });
+
+  it("конец локальной копии сбрасывает скорость и останавливает коррекцию до перемотки", () => {
+    startPlaying();
+    expect(framesUntilDecision(100)).toEqual([{ kind: "rate", rate: 1.02 }]);
+    engine.handle({
+      type: "player:media",
+      media: media({ ended: true, playerState: "paused" }),
+    });
+    expect(commands().at(-1)).toEqual({ kind: "rate", rate: 1 });
+    const count = sampleRequests();
+    expect(framesUntilDecision(900, 1000)).toEqual([]);
+    expect(sampleRequests()).toBe(count);
+    socket().receive({
+      type: "playback:state",
+      payload: { ...playing(0, now() + SERVER + 200), rev: 6 },
+    });
+    engine.handle({
+      type: "player:media",
+      media: media({ ended: false, playerState: "playing" }),
+    });
+    expect(framesUntilDecision(900, 2000).some((c) => c.kind === "seek")).toBe(
+      true,
+    );
   });
 
   it("вкладка вернулась на экран — секунду не измеряет", () => {
@@ -1111,4 +1201,63 @@ describe("SyncEngine: контур подстройки", () => {
     }
     expect(commands().slice(before)).toEqual([{ kind: "rate", rate: 2.04 }]);
   });
+});
+
+it("drops an offline seek when the source changed before reconnect", () => {
+  connect();
+  joinExample();
+  socket().drop();
+  engine.handle({
+    type: "intent",
+    intent: { action: "seek", positionMs: 60000 },
+  });
+  vi.advanceTimersByTime(500);
+  socket().open();
+  socket().receive({
+    ...serverExamples.roomState,
+    payload: {
+      ...serverExamples.roomState.payload,
+      source: { ...serverExamples.sourceState.payload.source, rev: 20 },
+    },
+  });
+  calibrate();
+  expect(socket().ofType("playback:intent")).toEqual([]);
+});
+it("keeps an offline seek for the same source until the reconnect snapshot arrives", () => {
+  connect();
+  joinExample();
+  socket().drop();
+  engine.handle({
+    type: "intent",
+    intent: { action: "seek", positionMs: 1000 },
+  });
+  vi.advanceTimersByTime(500);
+  socket().open();
+  calibrate();
+  expect(socket().ofType("playback:intent")).toEqual([]);
+  socket().receive({
+    ...serverExamples.roomState,
+    payload: { ...serverExamples.roomState.payload, source: null },
+  });
+  expect(socket().ofType("playback:intent")).toEqual([
+    { type: "playback:intent", payload: { action: "seek", positionMs: 1000 } },
+  ]);
+});
+
+it("coalesces event bursts into at most ten presence reports per second", () => {
+  connect();
+  joinExample();
+  engine.handle({ type: "player:media", media: media() });
+  const initial = socket().ofType("presence:update").length;
+  for (let i = 0; i < 30; i++)
+    engine.handle({
+      type: "player:media",
+      media: media({ hasSource: i % 2 === 0 }),
+    });
+  expect(socket().ofType("presence:update")).toHaveLength(initial);
+  vi.advanceTimersByTime(100);
+  expect(socket().ofType("presence:update")).toHaveLength(initial + 1);
+  expect(socket().ofType("presence:update").at(-1)?.payload.hasSource).toBe(
+    false,
+  );
 });

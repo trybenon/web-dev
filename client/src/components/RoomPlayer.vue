@@ -9,7 +9,7 @@ import {
 } from "vue";
 import { ElMessage } from "element-plus";
 import { captureException } from "@sentry/vue";
-import type { PlayerBridge } from "../sync";
+import { positionAt, type PlayerBridge } from "../sync";
 import { useRoomStore } from "../useRoomStore";
 import playIcon from "../assets/room/playIcon.svg";
 import pauseIcon from "../assets/room/pauseIcon.svg";
@@ -22,6 +22,11 @@ const props = defineProps<{
   src: string | undefined;
   isDemo: boolean;
   volume: number;
+  interactionBlocked?: boolean;
+  synchronizationEnabled?: boolean;
+}>();
+const emit = defineEmits<{
+  "duration-change": [src: string, durationMs: number | null];
 }>();
 
 const roomStore = useRoomStore();
@@ -64,11 +69,18 @@ async function toggleFullScreen(): Promise<void> {
 }
 
 function seekBySeconds(seconds: number) {
+  if (props.interactionBlocked || props.synchronizationEnabled === false)
+    return;
   roomStore.seekBy(seconds * 1000, durationSeconds.value * 1000);
 }
 
 function handleVideoDoubleClick(event: MouseEvent) {
-  if (!videoScreen.value) return;
+  if (
+    !videoScreen.value ||
+    props.interactionBlocked ||
+    props.synchronizationEnabled === false
+  )
+    return;
   const rect = videoScreen.value.getBoundingClientRect();
   const mid = rect.left + rect.width / 2;
   if (event.clientX >= mid) {
@@ -81,12 +93,21 @@ function handleVideoDoubleClick(event: MouseEvent) {
 const areControlsVisible = ref(false);
 
 let controlsTimeout: number | undefined;
-function showControls() {
-  areControlsVisible.value = true;
+function hideControls(): void {
   window.clearTimeout(controlsTimeout);
-  controlsTimeout = window.setTimeout(() => {
-    areControlsVisible.value = false;
-  }, 1000);
+  areControlsVisible.value = false;
+}
+
+function showControls(event?: MouseEvent) {
+  window.clearTimeout(controlsTimeout);
+  // Удерживаем текущее положение предупреждения, пока его читают.
+  if (
+    event?.target instanceof Element &&
+    event.target.closest(".room-view-source-notice")
+  )
+    return;
+  areControlsVisible.value = true;
+  controlsTimeout = window.setTimeout(hideControls, 1000);
 }
 
 const playback = computed(() => roomStore.state.playback);
@@ -150,7 +171,27 @@ watch(
   { flush: "sync" },
 );
 
+const endedNotice = computed(() => {
+  const commonEnd = roomStore.state.source.source?.durationMs;
+  const state = playback.value;
+  if (
+    commonEnd != null &&
+    commonEnd > 0 &&
+    state?.status === "paused" &&
+    state.positionMs >= commonEnd
+  )
+    return "Видео комнаты закончилось. Просмотр приостановлен. Перемотайте назад или начните просмотр заново.";
+  if (
+    localEnded.value &&
+    roomSeconds.value >= durationSeconds.value &&
+    props.synchronizationEnabled !== false
+  )
+    return "Выбранное видео закончилось. Комната продолжает просмотр. Воспроизведение возобновится, когда общая позиция вернётся в пределы вашего файла.";
+  return "";
+});
+
 const playbackNotice = computed(() => {
+  if (endedNotice.value) return endedNotice.value;
   const currentHold = hold.value;
   if (showHoldNotice.value && currentHold?.waitingFor.length) {
     const names = room.value?.peers
@@ -172,10 +213,27 @@ const playbackNotice = computed(() => {
 
 const durationSeconds = ref(0);
 const currentSeconds = ref(0);
+const localEnded = ref(false);
+const roomSeconds = ref(0);
+const timelineDuration = computed(() => {
+  const ms = roomStore.state.source.source?.durationMs;
+  return ms != null && ms > 0 ? ms / 1000 : durationSeconds.value;
+});
+function updateRoomPosition(): void {
+  roomSeconds.value = playback.value
+    ? positionAt(playback.value, roomStore.serverNow()) / 1000
+    : 0;
+}
+let timelineTimer: ReturnType<typeof setInterval> | undefined;
 const seekPreview = ref<number | null>(null);
 const pendingSeek = ref<number | null>(null);
 const displayedSeconds = computed(
-  () => seekPreview.value ?? pendingSeek.value ?? currentSeconds.value,
+  () =>
+    seekPreview.value ??
+    pendingSeek.value ??
+    (localEnded.value
+      ? Math.min(timelineDuration.value, roomSeconds.value)
+      : currentSeconds.value),
 );
 
 function updateTimeline(): void {
@@ -186,12 +244,47 @@ function updateTimeline(): void {
     ? element.duration
     : 0;
   currentSeconds.value = element.currentTime;
+  localEnded.value = element.ended;
+  updateRoomPosition();
   if (
     pendingSeek.value !== null &&
     Math.abs(currentSeconds.value - pendingSeek.value) <= 0.05
   ) {
     pendingSeek.value = null;
   }
+}
+
+watch(
+  () => playback.value?.rev,
+  () => {
+    updateRoomPosition();
+    // A seek beyond a shorter copy can clamp to the same last frame: no seeked
+    // event is guaranteed, so release the optimistic slider on the server reply.
+    if (
+      pendingSeek.value !== null &&
+      durationSeconds.value > 0 &&
+      roomSeconds.value >= durationSeconds.value
+    )
+      pendingSeek.value = null;
+  },
+);
+
+function finishSeek(): void {
+  pendingSeek.value = null;
+  updateTimeline();
+}
+
+function reportDuration(): void {
+  updateTimeline();
+  const element = video.value;
+  if (!element || !props.src) return;
+  const src = element.currentSrc || element.src;
+  if (src !== new URL(props.src, document.baseURI).href) return;
+  const durationMs =
+    Number.isFinite(element.duration) && element.duration > 0
+      ? Math.round(element.duration * 1000)
+      : null;
+  emit("duration-change", src, durationMs);
 }
 
 function handleMediaError(): void {
@@ -202,6 +295,8 @@ function handleMediaError(): void {
   }
 
   mediaLoadFailed.value = true;
+  const element = video.value;
+  if (element) emit("duration-change", element.currentSrc || element.src, null);
   captureException(
     new Error(
       props.isDemo
@@ -247,7 +342,13 @@ function releaseScreenClickFocus(event: MouseEvent): void {
 }
 
 function togglePlayback(): void {
-  if (!props.src || !playback.value) return;
+  if (
+    !props.src ||
+    !playback.value ||
+    props.interactionBlocked ||
+    props.synchronizationEnabled === false
+  )
+    return;
 
   if (isPaused.value) {
     unlockPlayer();
@@ -259,6 +360,8 @@ function togglePlayback(): void {
 
 function handleSpace(event: KeyboardEvent): void {
   if (
+    props.interactionBlocked ||
+    props.synchronizationEnabled === false ||
     !room.value ||
     !props.src ||
     !playback.value ||
@@ -310,6 +413,7 @@ let bridge: PlayerBridge | undefined;
 function attachPlayer(): void {
   if (video.value && !bridge) {
     bridge = roomStore.attachPlayer(video.value);
+    bridge.setEnabled?.(props.synchronizationEnabled !== false);
   }
 }
 
@@ -326,6 +430,7 @@ function detachPlayer(): void {
 
 onMounted(() => {
   attachPlayer();
+  timelineTimer = setInterval(updateRoomPosition, 250);
   document.addEventListener("fullscreenchange", updateFullScreenState);
   window.addEventListener("keydown", handleSpace);
   window.addEventListener("pointerup", releaseSeekFocus);
@@ -333,6 +438,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  clearInterval(timelineTimer);
   document.removeEventListener("fullscreenchange", updateFullScreenState);
   window.removeEventListener("keydown", handleSpace);
   window.clearTimeout(controlsTimeout);
@@ -352,14 +458,14 @@ watch(
 watch(
   () => props.src,
   () => {
+    localEnded.value = false;
     durationSeconds.value = 0;
     currentSeconds.value = 0;
     seekPreview.value = null;
     pendingSeek.value = null;
     seekPointer.value = undefined;
     mediaLoadFailed.value = false;
-    areControlsVisible.value = false;
-    window.clearTimeout(controlsTimeout);
+    hideControls();
     if (!props.src && document.fullscreenElement === videoScreen.value) {
       void document.exitFullscreen().catch(captureException);
     }
@@ -374,6 +480,11 @@ watch(
   },
 );
 
+watch(
+  () => props.synchronizationEnabled,
+  (value) => bridge?.setEnabled?.(value !== false),
+  { flush: "sync" },
+);
 defineExpose({ unlockPlayer });
 </script>
 
@@ -389,18 +500,21 @@ defineExpose({ unlockPlayer });
     role="group"
     aria-label="Видеоплеер"
     @mousemove="showControls"
+    @mouseleave="hideControls"
     @click="releaseScreenClickFocus"
   >
     <video
       ref="video"
+      :inert="interactionBlocked || undefined"
       class="room-view-video"
       :src="src"
       preload="auto"
       playsinline
-      @loadedmetadata="updateTimeline"
-      @durationchange="updateTimeline"
+      @loadedmetadata="reportDuration"
+      @durationchange="reportDuration"
       @timeupdate="updateTimeline"
-      @seeked="updateTimeline"
+      @seeked="finishSeek"
+      @ended="finishSeek"
       @dblclick="handleVideoDoubleClick"
       @error="handleMediaError"
       @loadeddata="mediaLoadFailed = false"
@@ -415,7 +529,11 @@ defineExpose({ unlockPlayer });
         >Rockstar Games</a
       >
     </p>
-    <div v-if="room && src" class="room-view-player-controls">
+    <div
+      v-if="room && src"
+      class="room-view-player-controls"
+      :inert="interactionBlocked || undefined"
+    >
       <div class="room-view-player-buttons">
         <button
           type="button"
@@ -457,7 +575,7 @@ defineExpose({ unlockPlayer });
           type="range"
           aria-label="Позиция видео"
           min="0"
-          :max="durationSeconds"
+          :max="timelineDuration"
           step="0.1"
           :value="displayedSeconds"
           :disabled="!playback || durationSeconds === 0"
@@ -468,7 +586,7 @@ defineExpose({ unlockPlayer });
         />
         <span class="room-view-time">
           {{ formatTime(displayedSeconds) }} /
-          {{ formatTime(durationSeconds) }}
+          {{ formatTime(timelineDuration) }}
         </span>
         <button
           type="button"
@@ -488,6 +606,8 @@ defineExpose({ unlockPlayer });
         </button>
       </div>
     </div>
+    <slot name="source-notices" />
+    <slot name="confirmation" />
     <p
       v-if="src && mediaLoadFailed"
       class="room-view-playback-notice"
@@ -502,6 +622,7 @@ defineExpose({ unlockPlayer });
     <p
       v-if="src && playbackNotice"
       class="room-view-playback-notice"
+      :class="{ 'room-view-ended-notice': !!endedNotice }"
       role="status"
     >
       {{ playbackNotice }}

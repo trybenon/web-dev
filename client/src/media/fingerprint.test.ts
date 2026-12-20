@@ -84,9 +84,11 @@ describe("compareFingerprints", () => {
   });
 
   it.each([
-    [19_000, "similar"],
-    [21_000, "similar"],
-    [21_001, "different"],
+    [19_000, "near"],
+    [21_000, "near"],
+    [22_000, "near"],
+    [22_001, "different"],
+    [0, "unknown"],
     [null, "unknown"],
   ] as const)(
     "classifies a mismatch with duration %s",
@@ -99,6 +101,22 @@ describe("compareFingerprints", () => {
       ).toEqual({ kind: "mismatch", duration });
     },
   );
+
+  it.each([
+    [102000, "near"],
+    [102001, "similar"],
+    [105000, "similar"],
+    [105001, "different"],
+    [95000, "similar"],
+    [94999, "different"],
+  ] as const)("classifies relative threshold %s", (local, duration) => {
+    expect(
+      compareFingerprints(
+        { fingerprint: different, durationMs: local },
+        { fingerprint, durationMs: 100000 },
+      ),
+    ).toEqual({ kind: "mismatch", duration });
+  });
 
   it.each([
     { ...fingerprint, sizeBytes: 4 },

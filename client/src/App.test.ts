@@ -17,6 +17,14 @@ vi.mock("./sync", async (importOriginal) => {
   return { ...sync, createSyncClient: vi.fn(), createPlayerBridge: vi.fn() };
 });
 
+vi.mock("./media/fingerprint", async (original) => ({
+  ...(await original<typeof import("./media/fingerprint")>()),
+  fingerprintFile: vi.fn(
+    async () =>
+      (await import("@watch-together/shared")).serverExamples.sourceState
+        .payload.source.fingerprint,
+  ),
+}));
 const latencyMs = 10;
 const unlock = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 const dispose = vi.fn();
@@ -44,7 +52,11 @@ async function submitName(
   const demoButton = app
     .findAll("button")
     .find((button) => button.text() === "Смотреть демо");
-  if (selectDemo && demoButton) await demoButton.trigger("click");
+  if (selectDemo && demoButton) {
+    await demoButton.trigger("click");
+    await setVideoDuration(app, 60);
+    await vi.advanceTimersByTimeAsync(latencyMs * 3);
+  }
 }
 
 async function setVideoDuration(
@@ -62,6 +74,10 @@ async function setVideoDuration(
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: true, blob: async () => new Blob(["demo"]) })),
+  );
   pinia = createPinia();
   window.history.replaceState(null, "", "/");
 });
@@ -159,9 +175,14 @@ describe("App", () => {
     await app.get("video").trigger("timeupdate");
     expect((slider.element as HTMLInputElement).valueAsNumber).toBe(12.5);
 
-    (app.get("video").element as HTMLVideoElement).currentTime = 12.5;
-    await app.get("video").trigger("seeked");
-    expect((slider.element as HTMLInputElement).valueAsNumber).toBe(12.5);
+    const video = app.get("video");
+    video.element.currentTime = 12.8;
+    await video.trigger("seeked");
+    expect((slider.element as HTMLInputElement).valueAsNumber).toBe(12.8);
+
+    video.element.currentTime = 13;
+    await video.trigger("timeupdate");
+    expect((slider.element as HTMLInputElement).valueAsNumber).toBe(13);
   });
 
   it("unlocks the same video before creating a room", async () => {

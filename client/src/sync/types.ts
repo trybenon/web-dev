@@ -86,9 +86,10 @@ export interface SyncClient {
   pause(): void;
   seek(positionMs: number): void;
 
-  proposeSource(offer: SourceOffer): void;
+  /** expectedSourceRev: null — установить только в пустой комнате. */
+  proposeSource(offer: SourceOffer, expectedSourceRev?: number | null): void;
   /** sourceRev — номер источника, с которым сравнивали файл, а не текущий. */
-  reportSourceMatch(sourceRev: number, ok: boolean): void;
+  reportSourceMatch(sourceRev: number, ok: boolean | null): void;
 
   dispose(): void;
 }
@@ -100,5 +101,6 @@ export interface PlayerBridge {
    * и ставит на паузу, чтобы браузер разрешил звук (decisions.md, 4.10).
    */
   unlock(): Promise<void>;
+  setEnabled?(enabled: boolean): void;
   dispose(): void;
 }

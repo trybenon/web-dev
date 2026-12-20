@@ -474,6 +474,49 @@ describe("RoomService", () => {
     });
   });
 
+  it("routes conditional source offers without including the condition in the source", () => {
+    const first = create();
+    const firstPeer = state(first).you;
+    const second = client("c2");
+    service.onMessage(second, {
+      type: "room:join",
+      payload: { roomId: state(first).roomId, name: "Second" },
+    });
+    service.onMessage(first, {
+      type: "source:propose",
+      payload: {
+        ...clientExamples.sourcePropose.payload,
+        expectedSourceRev: null,
+      },
+    });
+    first.messages.length = 0;
+    second.messages.length = 0;
+    service.onMessage(second, {
+      type: "source:propose",
+      payload: {
+        ...clientExamples.sourcePropose.payload,
+        fileName: "Second.webm",
+        expectedSourceRev: null,
+      },
+    });
+    expect(first.messages).toEqual([]);
+    expect(second.messages).toHaveLength(1);
+    expect(second.messages[0]).toMatchObject({
+      type: "source:state",
+      payload: {
+        source: {
+          rev: 1,
+          proposedBy: firstPeer,
+          fileName: clientExamples.sourcePropose.payload.fileName,
+        },
+      },
+    });
+    const message = second.messages[0];
+    if (message.type !== "source:state")
+      throw new Error("Expected source state");
+    expect(message.payload.source).not.toHaveProperty("expectedSourceRev");
+  });
+
   it("ignores a leave without membership and rejects other room commands", () => {
     const outsider = client("outsider");
     service.onMessage(outsider, { type: "room:leave", payload: {} });

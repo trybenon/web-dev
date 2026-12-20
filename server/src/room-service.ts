@@ -158,12 +158,19 @@ export class RoomService {
           room.intent(session.peerId, message.payload, this.now()),
         );
         return;
-      case "source:propose":
+      case "source:propose": {
+        const { expectedSourceRev, ...offer } = message.payload;
         this.publish(
           room,
-          room.proposeSource(session.peerId, message.payload, this.now()),
+          room.proposeSource(
+            session.peerId,
+            offer,
+            this.now(),
+            expectedSourceRev,
+          ),
         );
         return;
+      }
       case "source:matched":
         this.publish(
           room,
@@ -171,6 +178,7 @@ export class RoomService {
             session.peerId,
             message.payload.sourceRev,
             message.payload.ok,
+            this.now(),
           ),
         );
         return;

@@ -57,6 +57,87 @@
   gap: 12px;
 }
 
+.room-view-source {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 12px;
+  inset-block-end: 12px;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  max-width: calc(50% - 24px);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  transition: transform 150ms ease;
+}
+
+.room-view-source p,
+.room-view-source-notice {
+  margin: 0;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background-color: rgb(0 0 0 / 80%);
+  color: var(--text-h);
+  font-size: 12px;
+  text-align: start;
+}
+
+.room-player:is(
+    .room-player-controls-visible,
+    :focus-visible,
+    :has(:focus-visible)
+  )
+  .room-view-source {
+  transform: translateY(-36px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-view-source {
+    transition: none;
+  }
+}
+
+.room-view-source-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--surface) 50%, transparent);
+}
+
+.room-view-source-confirmation {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  max-width: min(560px, 100%);
+  padding: 24px;
+  box-sizing: border-box;
+  border: 1px solid var(--accent-border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-h);
+  text-align: center;
+}
+
+.room-view-source-confirmation-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.room-view-source-confirmation .el-button {
+  min-height: 34px;
+  border-radius: 10px;
+  font-size: 18px;
+}
+
+.room-view-source-confirmation .el-button + .el-button {
+  margin-inline-start: 0;
+}
+
 .room-view-action-trigger {
   display: inline-flex;
 }
@@ -113,4 +194,39 @@
 
 .room-view-action:is(:hover, :focus-visible) .room-view-exit-icon-red {
   display: block;
+}
+
+.room-view-source .room-view-source-warning,
+.room-view-source-confirmation .room-view-source-warning {
+  color: #be2e2e;
+}
+
+.room-view-source-confirmation p {
+  margin: 0;
+}
+
+.room-view-source-notice {
+  display: block;
+  border: 0;
+  max-width: 100%;
+  font-family: inherit;
+  line-height: inherit;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  cursor: help;
+}
+
+.room-view-source-notice-collapsed {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.room-view-source-notice:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
 }

@@ -28,3 +28,26 @@
   font-size: 13px;
   text-align: end;
 }
+
+.participant-list-states {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+
+.participant-list-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-size: 12px;
+  text-align: end;
+}
+
+.participant-list-source svg {
+  flex-shrink: 0;
+}
+
+.participant-list-mismatch {
+  color: var(--el-color-warning);
+}
