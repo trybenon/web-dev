@@ -16,6 +16,16 @@ install -m 700 -d /opt/watch-together-deploy
 
 Дополнительные переменные приложения храните в `/opt/watch-together-deploy/app.env` с правами `600`. Workflow передаёт `BUGSINK_DSN` отдельно. `APP_RELEASE` берётся из образа.
 
+Голосовой и текстовый чат работают через LiveKit Cloud. Ключи проекта LiveKit лежат только в `app.env` на VPS, в GitHub и в образ они не попадают:
+
+```sh
+LIVEKIT_URL=wss://<проект>.livekit.cloud
+LIVEKIT_API_KEY=<API key>
+LIVEKIT_API_SECRET=<API secret>
+```
+
+Без этих переменных приложение работает, но на запрос пропуска в чат отвечает `media_unavailable`. Новые значения подхватываются при пересоздании контейнера: `docker compose up -d` в `/opt/watch-together-deploy` или следующий деплой.
+
 ## Настройка GitHub и Bugsink
 
 В **Settings → Secrets and variables → Actions** добавьте:
