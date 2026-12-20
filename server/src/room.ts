@@ -10,7 +10,8 @@
  * - управление общее: намерение принимается от любого участника;
  * - любое изменение воспроизведения увеличивает rev;
  * - запуск и перемотка во время игры проходят через барьер с дедлайном;
- * - вход новичка и подвисание барьер не поднимают;
+ * - вход новичка и подвисание барьер не поднимают сами — только если
+ *   кто-то попросил «Подождать» (намерение wait);
  * - готовность засчитывается только для текущей ревизии (appliedRev);
  * - якорь с запасом: max(300 мс, наибольший RTT + 200 мс).
  */
@@ -57,8 +58,9 @@ export type PlaybackIntent = Extract<
   { type: "playback:intent" }
 >["payload"];
 
-/** Почему держим старт: ждём буфер после запуска или после перемотки. */
-type HoldReason = "buffering" | "seeking";
+/** Почему держим старт: ждём буфер после запуска или после перемотки,
+ * или кто-то попросил подождать. */
+type HoldReason = "buffering" | "seeking" | "lagging";
 
 /** Исходящее сообщение: кому и что. */
 export interface Outbound {
@@ -92,6 +94,7 @@ const NO_PRESENCE: Presence = {
   deviationAt: 0,
   appliedRev: -1,
   rttMs: 0,
+  health: "ok"
 };
 
 interface Barrier {
@@ -239,6 +242,12 @@ export class Room {
           });
         }
         return this.start(positionMs, peerId, "seeking", now);
+      }
+
+      case "wait":{
+        if (status !== "playing") return [];
+        const positionMs = this.clampPosition(this.positionAt(now));
+        return  this.start(positionMs, peerId, "lagging", now);
       }
     }
   }
