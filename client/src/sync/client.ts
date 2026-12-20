@@ -5,7 +5,13 @@
  * Страница отвечает на пинги часов воркера: так воркер знает, насколько
  * его performance.now() расходится с нашим (decisions.md, 3.2).
  */
-import type { SyncClient, SyncError, SyncState } from "./types";
+import {
+  SyncRequestError,
+  type MediaCredentials,
+  type SyncClient,
+  type SyncError,
+  type SyncState,
+} from "./types";
 import type {
   FromWorker,
   MediaReport,
@@ -38,6 +44,17 @@ export interface PlayerChannel {
 }
 
 const channels = new WeakMap<SyncClient, PlayerChannel>();
+/**
+ * Столько, мс, ждём пропуск. Ответ может не прийти вовсе: связь оборвалась
+ * или сервер выбросил запрос за превышение частоты.
+ */
+const MEDIA_TOKEN_TIMEOUT_MS = 10_000;
+
+interface PendingMedia {
+  resolve(credentials: MediaCredentials): void;
+  reject(error: SyncRequestError): void;
+  timer: ReturnType<typeof setTimeout>;
+}
 
 /** Канал к плееру для клиента из createSyncClient; у заглушки его нет. */
 export function playerChannel(client: SyncClient): PlayerChannel | undefined {
@@ -78,6 +95,19 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
   const errorListeners = new Set<(error: SyncError) => void>();
   let onCommand: ((command: PlayerCommand) => void) | null = null;
 
+  /** Запросы пропуска, которые ждут ответа, по requestId. */
+  const pendingMedia = new Map<string, PendingMedia>();
+  let lastRequestId = 0;
+
+  /** Снять запрос с ожидания. Ответ на неизвестный запрос — undefined. */
+  function takeMedia(requestId: string): PendingMedia | undefined {
+    const pending = pendingMedia.get(requestId);
+    if (!pending) return undefined;
+    clearTimeout(pending.timer);
+    pendingMedia.delete(requestId);
+    return pending;
+  }
+
   function send(message: ToWorker): void {
     if (!disposed) port.post(message);
   }
@@ -106,6 +136,14 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
       case "player:command":
         onCommand?.(message.command);
         return;
+      case "mediaToken":
+        takeMedia(message.requestId)?.resolve(message.credentials);
+        return;
+      case "mediaTokenError": {
+        const { code, message: text } = message.error;
+        takeMedia(message.requestId)?.reject(new SyncRequestError(code, text));
+        return;
+      }
     }
   });
   port.post({ type: "connect", url: options.url ?? defaultUrl() });
@@ -136,11 +174,37 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
     proposeSource: (offer) => send({ type: "proposeSource", offer }),
     reportSourceMatch: (sourceRev, ok) =>
       send({ type: "reportSourceMatch", sourceRev, ok }),
+
+    requestMediaToken() {
+      if (disposed) {
+        return Promise.reject(
+          new SyncRequestError("not_joined", "Клиент закрыт"),
+        );
+      }
+      // номер нужен только чтобы узнать свой ответ: хватает счётчика
+      const requestId = `m-${++lastRequestId}`;
+      return new Promise<MediaCredentials>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pendingMedia.delete(requestId);
+          reject(
+            new SyncRequestError("media_unavailable", "Сервер не ответил"),
+          );
+        }, MEDIA_TOKEN_TIMEOUT_MS);
+        pendingMedia.set(requestId, { resolve, reject, timer });
+        send({ type: "mediaToken", requestId });
+      });
+    },
+
     dispose() {
       if (disposed) return;
       // воркер сам выйдет из комнаты, закроет сокет и завершится
       send({ type: "dispose" });
       disposed = true;
+      for (const requestId of [...pendingMedia.keys()]) {
+        takeMedia(requestId)?.reject(
+          new SyncRequestError("not_joined", "Клиент закрыт"),
+        );
+      }
       onCommand = null;
       state = { ...state, connection: "closed" };
       for (const listener of listeners) listener(state);

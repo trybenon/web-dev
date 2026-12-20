@@ -496,6 +496,7 @@ describe("WebSocket gateway", () => {
     clientExamples.presenceUpdate,
     clientExamples.sourcePropose,
     clientExamples.sourceMatched,
+    clientExamples.mediaTokenRequest,
   ])("rejects $type outside a room", async (message) => {
     const client = await connectClient();
 
@@ -508,6 +509,11 @@ describe("WebSocket gateway", () => {
       },
     });
 
+    if (message.type === "media:token_request") {
+      expect(response).toMatchObject({
+        payload: { requestId: message.payload.requestId },
+      });
+    }
     expect(onMessage).not.toHaveBeenCalled();
   });
   it("rejects a playback intent before joining and keeps the connection usable", async () => {

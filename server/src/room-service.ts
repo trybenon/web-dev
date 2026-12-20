@@ -1,7 +1,13 @@
 /** Связывает комнаты с подключениями, сессиями и таймерами восстановления. */
 import { randomUUID } from "node:crypto";
-import { LIMITS, type PeerId, type RoomId } from "@watch-together/shared";
+import {
+  LIMITS,
+  replyTo,
+  type PeerId,
+  type RoomId,
+} from "@watch-together/shared";
 import { serverNow } from "./clock.js";
+import { MediaUnavailableError, noMedia, type MediaService } from "./media.js";
 import { Room, type Outbound } from "./room.js";
 import { deliverRoomMessages } from "./room-delivery.js";
 import type { GatewayClient, GatewayMessage } from "./ws-gateway.js";
@@ -23,7 +29,12 @@ export class RoomService {
   private readonly connections = new Map<string, Session>();
   private readonly recipients = new Map<PeerId, GatewayClient>();
 
-  constructor(private readonly now: () => number = serverNow) {}
+  constructor(
+    private readonly now: () => number = serverNow,
+    private readonly media: MediaService = noMedia,
+    /** Неожиданная ошибка LiveKit — в мониторинг. */
+    private readonly onMediaError: (error: unknown) => void = () => undefined,
+  ) {}
 
   private publish(room: Room, messages: Outbound[]): void {
     deliverRoomMessages(room.id, messages, this.recipients);
@@ -77,8 +88,52 @@ export class RoomService {
     const room = this.rooms.get(session.roomId);
     if (!room) return;
     this.publish(room, room.leave(session.peerId, this.now()));
-    if (room.size === 0) this.rooms.delete(room.id);
-    else this.publish(room, [room.presenceSync()]);
+    this.media.removeParticipant(room.id, session.peerId);
+    if (room.size === 0) {
+      this.rooms.delete(room.id);
+      this.media.closeRoom(room.id);
+    } else this.publish(room, [room.presenceSync()]);
+  }
+
+  /** Сессия всё ещё та же и на том же соединении. */
+  private isCurrent(session: Session, client: GatewayClient): boolean {
+    return (
+      this.sessions.get(session.token) === session && session.client === client
+    );
+  }
+
+  private async issueMediaToken(
+    session: Session,
+    client: GatewayClient,
+    requestId: string,
+  ): Promise<void> {
+    const name = this.rooms.get(session.roomId)?.nameOf(session.peerId);
+    if (name === undefined) return;
+    try {
+      const credentials = await this.media.issueToken({
+        roomId: session.roomId,
+        peerId: session.peerId,
+        name,
+      });
+      // пока подписывали, участник мог выйти или переподключиться:
+      // пропуск отдаём только тому, кто его просил и всё ещё в комнате
+      if (!this.isCurrent(session, client)) return;
+      client.send({
+        type: "media:token",
+        payload: { requestId, ...credentials, peerId: session.peerId },
+      });
+    } catch (error) {
+      if (!(error instanceof MediaUnavailableError)) this.onMediaError(error);
+      if (!this.isCurrent(session, client)) return;
+      client.send({
+        type: "error",
+        payload: {
+          code: "media_unavailable",
+          message: "Voice and text chat are unavailable",
+          requestId,
+        },
+      });
+    }
   }
 
   onMessage = (client: GatewayClient, message: GatewayMessage): void => {
@@ -136,6 +191,8 @@ export class RoomService {
           payload: {
             code: "not_joined",
             message: "Join a room first",
+            // ответ на запрос пропуска воркер узнаёт по номеру
+            ...replyTo(message),
           },
         });
       return;
@@ -173,6 +230,9 @@ export class RoomService {
             message.payload.ok,
           ),
         );
+        return;
+      case "media:token_request":
+        void this.issueMediaToken(session, client, message.payload.requestId);
         return;
     }
   };

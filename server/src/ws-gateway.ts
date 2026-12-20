@@ -6,6 +6,7 @@ import { createRateLimiter, type RateLimitOptions } from "./rate-limit.js";
 import {
   LIMITS,
   parseClientMessage,
+  replyTo,
   type ClientMessage,
   type ServerMessage,
   type RoomId,
@@ -234,6 +235,7 @@ export function attachWebSocketGateway(
             payload: {
               code: "not_joined",
               message: "Join a room before sending this message",
+              ...replyTo(message),
             },
           });
 
