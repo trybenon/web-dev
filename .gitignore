@@ -12,3 +12,6 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+# Generated from the demo at build/dev/test startup.
+client/src/media/demo-fingerprint.json

@@ -74,10 +74,6 @@ async function setVideoDuration(
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => ({ ok: true, blob: async () => new Blob(["demo"]) })),
-  );
   pinia = createPinia();
   window.history.replaceState(null, "", "/");
 });
