@@ -18,7 +18,6 @@ interface ChatEntry extends IncomingChatMessage {
 
 const messages = ref<ChatEntry[]>([]);
 const sending = ref(false);
-const error = ref("");
 
 const canSend = computed(
   () =>
@@ -28,7 +27,10 @@ const canSend = computed(
     draft.value.trim() !== "",
 );
 
-function addMessage(message: IncomingChatMessage): void {
+function addMessage(
+  message: IncomingChatMessage,
+  status: MessageStatus = "received",
+): void {
   if (
     messages.value.some(
       (existing) =>
@@ -39,7 +41,7 @@ function addMessage(message: IncomingChatMessage): void {
     return;
   }
 
-  messages.value = [...messages.value, message].slice(-500);
+  messages.value = [...messages.value, { ...message, status }].slice(-500);
 }
 
 watch(
@@ -50,29 +52,52 @@ watch(
   { immediate: true, flush: "sync" },
 );
 
-async function submit(): Promise<void> {
-  const room = media.room;
-  if (!canSend.value || !room) return;
+function setOwnStatus(
+  message: IncomingChatMessage,
+  status: MessageStatus,
+): void {
+  const entry = messages.value.find(
+    (item) =>
+      item.senderIdentity === message.senderIdentity &&
+      item.messageId === message.messageId,
+  );
 
-  const originalDraft = draft.value;
-  const message = {
-    messageId: crypto.randomUUID(),
-    text: prepareChatText(originalDraft),
-    senderIdentity: room.localParticipant.identity,
-  };
+  if (entry) entry.status = status;
+}
+
+async function sendOwnMessage(message: IncomingChatMessage): Promise<void> {
+  const room = media.room;
+  if (!room || media.status !== "ready" || sending.value) return;
 
   sending.value = true;
-  error.value = "";
+  setOwnStatus(message, "sending");
 
   try {
-    await sendChatMessage(room, message);
-    addMessage(message);
-    if (draft.value === originalDraft) draft.value = "";
+    await sendChatMessage(room, {
+      messageId: message.messageId,
+      text: message.text,
+    });
+    setOwnStatus(message, "sent");
   } catch {
-    error.value = "Не удалось отправить сообщение.";
+    setOwnStatus(message, "failed");
   } finally {
     sending.value = false;
   }
+}
+
+function submit(): void {
+  const room = media.room;
+  if (!room || !canSend.value) return;
+
+  const message = {
+    messageId: crypto.randomUUID(),
+    text: prepareChatText(draft.value),
+    senderIdentity: room.localParticipant.identity,
+  };
+
+  addMessage(message, "sending");
+  draft.value = "";
+  void sendOwnMessage(message);
 }
 </script>
 
@@ -94,6 +119,18 @@ async function submit(): Promise<void> {
         :key="`${message.senderIdentity}:${message.messageId}`"
       >
         {{ message.text }}
+        <small v-if="message.status === 'sending'"> — Отправляется…</small>
+        <small v-else-if="message.status === 'sent'"> — Отправлено</small>
+        <template v-else-if="message.status === 'failed'">
+          <small> — Не отправлено</small>
+          <button
+            type="button"
+            :disabled="sending || media.status !== 'ready'"
+            @click="sendOwnMessage(message)"
+          >
+            Повторить
+          </button>
+        </template>
       </li>
     </ul>
 
@@ -104,7 +141,5 @@ async function submit(): Promise<void> {
       </label>
       <button type="submit" :disabled="!canSend">Отправить</button>
     </form>
-
-    <p v-if="error" role="alert">{{ error }}</p>
   </section>
 </template>
