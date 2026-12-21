@@ -180,7 +180,7 @@ export const serverExamples = {
           deviationAt: 1_000_500,
           appliedRev: 7,
           rttMs: 30,
-          health: "ok"
+          health: "ok",
         },
         {
           peerId: "peer-petya",
@@ -193,7 +193,7 @@ export const serverExamples = {
           deviationAt: 1_000_480,
           appliedRev: 7,
           rttMs: 140,
-          health: "catching_up"
+          health: "catching_up",
         },
       ],
     },

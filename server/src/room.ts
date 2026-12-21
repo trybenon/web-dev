@@ -94,7 +94,7 @@ const NO_PRESENCE: Presence = {
   deviationAt: 0,
   appliedRev: -1,
   rttMs: 0,
-  health: "ok"
+  health: "ok",
 };
 
 interface Barrier {
@@ -244,10 +244,10 @@ export class Room {
         return this.start(positionMs, peerId, "seeking", now);
       }
 
-      case "wait":{
+      case "wait": {
         if (status !== "playing") return [];
         const positionMs = this.clampPosition(this.positionAt(now));
-        return  this.start(positionMs, peerId, "lagging", now);
+        return this.start(positionMs, peerId, "lagging", now);
       }
     }
   }

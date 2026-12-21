@@ -56,7 +56,7 @@ export const useRoomStore = defineStore("room", () => {
   function waitForPeers() {
     client.waitForPeers();
   }
-  function resync(){
+  function resync() {
     client.resync();
   }
   function seekBy(deltaMs: number, durationMs: number): void {

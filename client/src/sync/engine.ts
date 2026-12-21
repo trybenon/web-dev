@@ -509,7 +509,6 @@ export class SyncEngine {
         }
         this.emit();
         return;
-
       }
       case "media:token": {
         const { requestId, ...credentials } = message.payload;

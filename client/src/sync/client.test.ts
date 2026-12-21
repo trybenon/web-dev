@@ -24,7 +24,7 @@ const roomState: SyncState = {
   playback: serverExamples.playbackState.payload,
   hold: null,
   source: { source: null, checks: [] },
-  health: "ok"
+  health: "ok",
 };
 
 beforeEach(() => {
