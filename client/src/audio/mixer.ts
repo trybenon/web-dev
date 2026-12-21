@@ -6,14 +6,27 @@ export function createVoiceMixer(
     MediaStreamTrack,
     {
       source: MediaStreamAudioSourceNode;
+      gain: GainNode;
+      peerId: string;
       element: HTMLAudioElement;
     }
   >();
+  const participantVolumes = new Map<string, number>();
 
   const output = context.createGain();
   output.connect(destination);
 
-  function addTrack(track: MediaStreamTrack): void {
+  function applyVolume(gain: GainNode, value: number): void {
+    const now = context.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    if (value === 0) {
+      gain.gain.setValueAtTime(0, now);
+    } else {
+      gain.gain.setTargetAtTime(value, now, 0.02);
+    }
+  }
+
+  function addTrack(track: MediaStreamTrack, peerId: string): void {
     if (track.kind !== "audio" || sources.has(track)) return;
 
     const stream = new MediaStream([track]);
@@ -29,9 +42,12 @@ export function createVoiceMixer(
     document.body.append(element);
 
     const source = context.createMediaStreamSource(stream);
-    source.connect(output);
+    const gain = context.createGain();
+    gain.gain.value = participantVolumes.get(peerId) ?? 1;
+    source.connect(gain);
+    gain.connect(output);
 
-    sources.set(track, { source, element });
+    sources.set(track, { source, gain, peerId, element });
 
     void element.play().catch((error) => {
       console.warn("Не удалось запустить входящий аудиопоток", error);
@@ -43,6 +59,7 @@ export function createVoiceMixer(
     if (!entry) return;
 
     entry.source.disconnect();
+    entry.gain.disconnect();
 
     entry.element.pause();
     entry.element.srcObject = null;
@@ -56,7 +73,7 @@ export function createVoiceMixer(
 
     const value = Math.min(1, Math.max(0, volume));
 
-    output.gain.setTargetAtTime(value, context.currentTime, 0.02);
+    applyVolume(output, value);
   }
 
   function dispose(): void {
@@ -65,7 +82,17 @@ export function createVoiceMixer(
     }
 
     output.disconnect();
+    participantVolumes.clear();
   }
 
-  return { addTrack, removeTrack, setVolume, dispose };
+  function setParticipantVolume(peerId: string, volume: number): void {
+    if (!Number.isFinite(volume)) return;
+    const value = Math.min(1, Math.max(0, volume));
+    participantVolumes.set(peerId, value);
+    for (const entry of sources.values()) {
+      if (entry.peerId === peerId) applyVolume(entry.gain, value);
+    }
+  }
+
+  return { addTrack, removeTrack, setVolume, setParticipantVolume, dispose };
 }

@@ -2,8 +2,7 @@
 import type { RoomView, SourceView } from "../sync";
 import ParticipantList from "./ParticipantList.vue";
 import AudioDeviceSettings from "./AudioDeviceSettings.vue";
-import soundIcon from "../assets/room/soundIcon.svg";
-import soundOffIcon from "../assets/room/soundOffIcon.svg";
+import VolumeControl from "./VolumeControl.vue";
 import { useVoiceStore } from "../livekit/voice";
 
 const voice = useVoiceStore();
@@ -56,75 +55,24 @@ function commitVolume(value: number | number[]): void {
     <div class="room-settings-volume">
       <span>Громкость видео</span>
 
-      <button
-        type="button"
-        class="room-settings-sound"
-        :aria-label="
-          volume === 0 ? 'Включить звук видео' : 'Выключить звук видео'
-        "
-        @click="emit('toggleVolume')"
-      >
-        <img :src="volume === 0 ? soundOffIcon : soundIcon" alt="" />
-      </button>
-
-      <div class="room-settings-volume-control">
-        <el-slider
-          class="room-settings-volume-slider"
-          aria-label="Громкость видео"
-          :model-value="volume"
-          :show-tooltip="false"
-          @update:model-value="updateVolume"
-          @change="commitVolume"
-        />
-
-        <div class="room-settings-volume-guide" aria-hidden="true">
-          <span
-            class="room-settings-volume-tip"
-            :style="{ insetInlineStart: `${volume}%` }"
-          >
-            {{ volume }}%
-          </span>
-        </div>
-      </div>
+      <VolumeControl
+        :model-value="volume"
+        label="Громкость видео"
+        sound-label="звук видео"
+        @update:model-value="updateVolume"
+        @change="commitVolume"
+        @toggle="emit('toggleVolume')"
+      />
     </div>
     <div class="room-settings-volume room-settings-voices">
       <span>Громкость чата</span>
-      <button
-        type="button"
-        class="room-settings-sound"
-        :aria-label="
-          voice.voicesVolume === 0
-            ? 'Включить звук чата'
-            : 'Выключить звук чата'
-        "
-        :aria-pressed="voice.voicesVolume === 0"
-        @click="voice.toggleVoicesVolume()"
-      >
-        <img
-          :src="voice.voicesVolume === 0 ? soundOffIcon : soundIcon"
-          alt=""
-        />
-      </button>
-      <div class="room-settings-volume-control">
-        <el-slider
-          class="room-settings-volume-slider"
-          aria-label="Громкость чата"
-          :model-value="voice.voicesVolume"
-          :min="0"
-          :max="100"
-          :show-tooltip="false"
-          @update:model-value="updateVoicesVolume"
-        />
-
-        <div class="room-settings-volume-guide" aria-hidden="true">
-          <span
-            class="room-settings-volume-tip"
-            :style="{ insetInlineStart: `${voice.voicesVolume}%` }"
-          >
-            {{ voice.voicesVolume }}%
-          </span>
-        </div>
-      </div>
+      <VolumeControl
+        :model-value="voice.voicesVolume"
+        label="Громкость чата"
+        sound-label="звук чата"
+        @update:model-value="updateVoicesVolume"
+        @toggle="voice.toggleVoicesVolume()"
+      />
     </div>
   </aside>
 </template>

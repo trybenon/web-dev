@@ -88,15 +88,16 @@ test("compares local copies, changes the shared source explicitly and stops at t
   const secondPeer = page
     .locator(".participant-list-row")
     .filter({ hasText: "Второй" });
-  await expect(secondPeer.locator(".participant-list-mismatch")).toContainText(
-    "Другой файл",
-  );
+  await expect(
+    secondPeer.locator(".participant-list-mismatch"),
+  ).toHaveAttribute("aria-label", "Другой файл");
 
   await second.getByRole("button", { name: "Сменить видео" }).click();
   await second.locator('input[type="file"]').setInputFiles(red);
   await expect(secondStatus).toHaveText("Файл совпал");
   await expect(confirmation).toHaveCount(0);
-  await expect(secondPeer.locator(".participant-list-source")).toHaveText(
+  await expect(secondPeer.locator(".participant-list-source")).toHaveAttribute(
+    "aria-label",
     "Файл совпал",
   );
 

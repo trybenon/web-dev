@@ -1,13 +1,19 @@
-import { defineStore, acceptHMRUpdate } from "pinia";
+import { defineStore } from "pinia";
 import { ref, watch } from "vue";
 import { useMediaConnection } from "./connection";
-import type { RemoteTrack } from "livekit-client";
+import type {
+  RemoteTrack,
+  RemoteTrackPublication,
+  RemoteParticipant,
+} from "livekit-client";
 import { createVoiceMixer } from "../audio/mixer";
 import { useAudioOutput } from "../audio/output";
+import { useParticipantVolume } from "./participant-volume";
 
 export const useVoiceStore = defineStore("voice", () => {
   const media = useMediaConnection();
   const output = useAudioOutput();
+  const participantVolume = useParticipantVolume();
 
   const microphoneEnabled = ref(false);
   const microphonePending = ref(false);
@@ -98,7 +104,15 @@ export const useVoiceStore = defineStore("voice", () => {
       const stopVolumeWatch = watch(
         voicesVolume,
         (value) => mixer.setVolume(value / 100),
-        { immediate: true },
+        { immediate: true, flush: "sync" },
+      );
+      const stopParticipantVolumeWatch = watch(
+        () => participantVolume.volumes,
+        (volumes) => {
+          for (const [peerId, volume] of Object.entries(volumes))
+            mixer.setParticipantVolume(peerId, volume / 100);
+        },
+        { immediate: true, flush: "sync" },
       );
 
       function syncSoundState() {
@@ -107,8 +121,20 @@ export const useVoiceStore = defineStore("voice", () => {
       }
       const stopPlaybackWatch = watch(output.playbackReady, syncSoundState);
 
-      function addTrack(track: RemoteTrack) {
-        mixer.addTrack(track.mediaStreamTrack);
+      function attachTrack(track: RemoteTrack, peerId: string) {
+        mixer.setParticipantVolume(
+          peerId,
+          participantVolume.volumeFor(peerId) / 100,
+        );
+        mixer.addTrack(track.mediaStreamTrack, peerId);
+      }
+
+      function addTrack(
+        track: RemoteTrack,
+        _publication: RemoteTrackPublication,
+        participant: RemoteParticipant,
+      ) {
+        attachTrack(track, participant.identity);
       }
 
       function removeTrack(track: RemoteTrack) {
@@ -125,7 +151,7 @@ export const useVoiceStore = defineStore("voice", () => {
       for (const participant of room.remoteParticipants.values()) {
         for (const publication of participant.audioTrackPublications.values()) {
           if (publication.track) {
-            addTrack(publication.track);
+            attachTrack(publication.track, participant.identity);
           }
         }
       }
@@ -141,6 +167,7 @@ export const useVoiceStore = defineStore("voice", () => {
         stopPlaybackWatch();
         detachOutput();
         stopVolumeWatch();
+        stopParticipantVolumeWatch();
         mixer.dispose();
         audioContext = null;
 
@@ -257,5 +284,7 @@ export const useVoiceStore = defineStore("voice", () => {
   };
 });
 if (import.meta.hot) {
-  import.meta.hot.accept(acceptHMRUpdate(useVoiceStore, import.meta.hot));
+  // Setup этого стора владеет AudioContext и подписками SDK. Обычный Pinia HMR
+  // запускает setup повторно, оставляя прежний звуковой путь живым.
+  import.meta.hot.accept(() => window.location.reload());
 }
