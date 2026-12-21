@@ -3,6 +3,7 @@ import { attachWebSocketGateway } from "./ws-gateway.js";
 import { createAppServer } from "./app.js";
 import * as Sentry from "@sentry/node";
 import { sanitizeErrorEvent } from "@watch-together/shared";
+import { logMediaError, mediaFromEnv } from "./media.js";
 
 const dsn = process.env.BUGSINK_DSN;
 
@@ -24,8 +25,18 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 
 const server = createAppServer();
-const rooms = new RoomService();
 
+const media = mediaFromEnv(process.env, (error, context) => {
+  logMediaError(error, context);
+  // комната и участник остаются в журнале: sanitizeErrorEvent их не пропустит
+  if (dsn) Sentry.captureException(error);
+});
+
+const rooms = new RoomService(
+  undefined,
+  media,
+  dsn ? Sentry.captureException : console.error,
+);
 attachWebSocketGateway(server, {
   onMessage: rooms.onMessage,
   onClose: rooms.onClose,

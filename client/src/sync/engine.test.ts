@@ -1261,3 +1261,121 @@ it("coalesces event bursts into at most ten presence reports per second", () => 
     false,
   );
 });
+
+describe("SyncEngine: пропуск в LiveKit", () => {
+  const credentials = {
+    serverUrl: "wss://lk.example",
+    token: "jwt",
+    expiresAt: 60_000,
+    roomName: "wt-k7f3q",
+    peerId: "peer-petya",
+  };
+  const replies = () =>
+    posted.filter(
+      (m) => m.type === "mediaToken" || m.type === "mediaTokenError",
+    );
+
+  it("из комнаты запрос уходит, пропуск приходит запросившему", () => {
+    connect();
+    joinExample();
+    engine.handle({ type: "mediaToken", requestId: "m-1" });
+    expect(socket().ofType("media:token_request")).toEqual([
+      { type: "media:token_request", payload: { requestId: "m-1" } },
+    ]);
+    socket().receive({
+      type: "media:token",
+      payload: { requestId: "m-1", ...credentials },
+    });
+    expect(replies()).toEqual([
+      { type: "mediaToken", requestId: "m-1", credentials },
+    ]);
+  });
+
+  it("сверка и LiveKit работают независимо от запрета воспроизведения до согласия", () => {
+    connect();
+    joinExample();
+    engine.handle({ type: "player:enabled", enabled: false });
+    const roomId = state().room!.roomId;
+    const offer = serverExamples.sourceState.payload.source;
+    engine.handle({
+      type: "proposeSource",
+      offer,
+      expectedSourceRev: null,
+      roomId,
+    });
+    engine.handle({
+      type: "reportSourceMatch",
+      sourceRev: 1,
+      ok: null,
+      roomId,
+    });
+    engine.handle({ type: "mediaToken", requestId: "m-independent" });
+    expect(socket().ofType("source:propose").at(-1)?.payload).toMatchObject({
+      expectedSourceRev: null,
+    });
+    expect(socket().ofType("source:matched").at(-1)?.payload).toEqual({
+      sourceRev: 1,
+      ok: null,
+    });
+    expect(socket().ofType("media:token_request").at(-1)?.payload).toEqual({
+      requestId: "m-independent",
+    });
+    socket().receive({
+      type: "media:token",
+      payload: { requestId: "m-independent", ...credentials },
+    });
+    expect(replies().at(-1)).toEqual({
+      type: "mediaToken",
+      requestId: "m-independent",
+      credentials,
+    });
+  });
+
+  it("не в комнате или без связи — сразу not_joined, на сервер ничего", () => {
+    engine.handle({ type: "mediaToken", requestId: "m-1" });
+    connect();
+    engine.handle({ type: "mediaToken", requestId: "m-2" });
+    joinExample();
+    socket().drop();
+    engine.handle({ type: "mediaToken", requestId: "m-3" });
+    expect(replies().map((m) => [m.type, m.requestId])).toEqual([
+      ["mediaTokenError", "m-1"],
+      ["mediaTokenError", "m-2"],
+      ["mediaTokenError", "m-3"],
+    ]);
+    expect(sockets.flatMap((s) => s.ofType("media:token_request"))).toEqual([]);
+  });
+
+  it("отказ с номером запроса не попадает в общие ошибки комнаты", () => {
+    connect();
+    joinExample();
+    engine.handle({ type: "mediaToken", requestId: "m-1" });
+    socket().receive({
+      type: "error",
+      payload: {
+        code: "media_unavailable",
+        message: "off",
+        requestId: "m-1",
+      },
+    });
+    expect(posted.filter((m) => m.type === "error")).toEqual([]);
+    expect(replies()).toEqual([
+      {
+        type: "mediaTokenError",
+        requestId: "m-1",
+        error: { code: "media_unavailable", message: "off" },
+      },
+    ]);
+    expect(state().room).not.toBeNull();
+  });
+
+  it("not_joined на запрос пропуска — тоже повод выйти из комнаты", () => {
+    connect();
+    joinExample();
+    socket().receive({
+      type: "error",
+      payload: { code: "not_joined", message: "?", requestId: "m-1" },
+    });
+    expect(state().room).toBeNull();
+  });
+});

@@ -13,12 +13,15 @@ import {
 import type { ErrorCode, RoomId, Playback } from "@watch-together/shared";
 import type {
   PeerView,
+  MediaCredentials,
   PlayerBridge,
   RoomView,
   SyncClient,
   SyncError,
   SyncState,
 } from "./types";
+import { SyncRequestError } from "./types";
+
 import { positionAt } from "./timeline";
 
 export const STUB_ROOM_IDS = {
@@ -302,6 +305,12 @@ export function createStubSyncClient(options: StubOptions = {}): SyncClient {
           },
         });
       });
+    },
+    requestMediaToken(): Promise<MediaCredentials> {
+      // у заглушки нет LiveKit: чаты выключены, как на сервере без ключей
+      return Promise.reject(
+        new SyncRequestError("media_unavailable", "В заглушке нет LiveKit"),
+      );
     },
     dispose() {
       if (disposed) return;
