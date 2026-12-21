@@ -126,6 +126,10 @@ export class Room {
     return this.members.size;
   }
 
+  nameOf(peerId: PeerId): string | undefined {
+    return this.members.get(peerId)?.name;
+  }
+
   /** Копия: снаружи состояние комнаты не поменять. */
   get playback(): Playback {
     return { ...this.state };

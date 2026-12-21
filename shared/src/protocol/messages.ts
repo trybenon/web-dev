@@ -20,6 +20,8 @@ import {
   SourceProposeSchema,
   SourceStateSchema,
 } from "./source.js";
+import { MediaTokenRequestSchema } from "./media.js";
+import { MediaTokenSchema } from "./media.js";
 
 /** Всё, что клиент может прислать серверу. */
 export const ClientMessageSchema = z.discriminatedUnion("type", [
@@ -31,6 +33,7 @@ export const ClientMessageSchema = z.discriminatedUnion("type", [
   PresenceUpdateSchema,
   SourceProposeSchema,
   SourceMatchedSchema,
+  MediaTokenRequestSchema,
 ]);
 
 /** Всё, что сервер может прислать клиенту. */
@@ -44,6 +47,7 @@ export const ServerMessageSchema = z.discriminatedUnion("type", [
   PresenceSyncSchema,
   SourceStateSchema,
   ErrorMessageSchema,
+  MediaTokenSchema,
 ]);
 
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;

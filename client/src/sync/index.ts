@@ -8,6 +8,7 @@
 export type {
   ConnectionState,
   HoldView,
+  MediaCredentials,
   PeerView,
   PlayerBridge,
   RoomView,
@@ -25,5 +26,6 @@ export {
   STUB_ROOM_IDS,
 } from "./stub";
 export { positionAt } from "./timeline";
+export { SyncRequestError } from "./types";
 export { createSyncClient } from "./client";
 export { createPlayerBridge } from "./player-bridge";
