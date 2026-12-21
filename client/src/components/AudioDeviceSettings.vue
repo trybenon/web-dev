@@ -22,7 +22,7 @@ function changeOutput(event: Event): void {
       v-if="voice.audioOutputSupported"
       class="audio-device-settings-field"
     >
-      <span>Звуковой выход</span>
+      <span>Звуковой выход:</span>
       <select
         :value="voice.selectedAudioOutput"
         :disabled="voice.audioOutputPending"
@@ -44,7 +44,7 @@ function changeOutput(event: Event): void {
       {{ voice.audioOutputError }}
     </p>
     <label class="audio-device-settings-field">
-      <span>Микрофон</span>
+      <span>Микрофон:</span>
       <select
         :value="microphones.selectedId"
         :disabled="
