@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { PeerView, RoomView } from "../sync";
+import type { PeerView, RoomView, SourceView } from "../sync";
 
 const props = defineProps<{
   peers: RoomView["peers"];
   you: RoomView["you"];
+  source?: SourceView;
 }>();
 
 function getStatus(peer: PeerView): string | null {
@@ -32,7 +33,22 @@ function getStatus(peer: PeerView): string | null {
 }
 
 const participants = computed(() =>
-  props.peers.map((peer) => ({ peer, status: getStatus(peer) })),
+  props.peers.map((peer) => {
+    const check = props.source?.checks.find(
+      (item) => item.peerId === peer.peerId,
+    );
+    let sourceStatus: string | null = null;
+    if (props.source?.source) {
+      sourceStatus = "Ещё не сверял";
+      if (check) sourceStatus = check.ok ? "Файл совпал" : "Другой файл";
+    }
+    return {
+      peer,
+      status: getStatus(peer),
+      sourceStatus,
+      mismatch: check?.ok === false,
+    };
+  }),
 );
 </script>
 
@@ -41,14 +57,35 @@ const participants = computed(() =>
 
   <ul class="participant-list">
     <li
-      v-for="{ peer, status } in participants"
+      v-for="{ peer, status, sourceStatus, mismatch } in participants"
       :key="peer.peerId"
       class="participant-list-row"
     >
       <span>
         {{ peer.name }}<template v-if="peer.peerId === you"> (вы)</template>
       </span>
-      <span v-if="status" class="participant-list-status">{{ status }}</span>
+      <span class="participant-list-states">
+        <span v-if="status" class="participant-list-status">{{ status }}</span>
+        <span
+          v-if="sourceStatus"
+          class="participant-list-source"
+          :class="{ 'participant-list-mismatch': mismatch }"
+        >
+          <svg
+            v-if="mismatch"
+            width="14"
+            height="14"
+            viewBox="0 0 14 14"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle cx="7" cy="7" r="6" stroke="currentColor" />
+            <path d="M7 3.5V7.5" stroke="currentColor" stroke-linecap="round" />
+            <circle cx="7" cy="10" r="0.7" fill="currentColor" />
+          </svg>
+          {{ sourceStatus }}
+        </span>
+      </span>
     </li>
   </ul>
 </template>

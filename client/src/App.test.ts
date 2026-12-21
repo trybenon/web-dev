@@ -17,6 +17,14 @@ vi.mock("./sync", async (importOriginal) => {
   return { ...sync, createSyncClient: vi.fn(), createPlayerBridge: vi.fn() };
 });
 
+vi.mock("./media/fingerprint", async (original) => ({
+  ...(await original<typeof import("./media/fingerprint")>()),
+  fingerprintFile: vi.fn(
+    async () =>
+      (await import("@watch-together/shared")).serverExamples.sourceState
+        .payload.source.fingerprint,
+  ),
+}));
 const latencyMs = 10;
 const unlock = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 const dispose = vi.fn();
@@ -31,11 +39,24 @@ function mountApp(client = createStubSyncClient({ latencyMs })) {
   return app;
 }
 
-async function submitName(app: ReturnType<typeof mountApp>, name: string) {
+async function submitName(
+  app: ReturnType<typeof mountApp>,
+  name: string,
+  selectDemo = true,
+) {
   await vi.advanceTimersByTimeAsync(latencyMs);
   await app.get('input[aria-label="Имя"]').setValue(name);
   await app.get("form").trigger("submit");
   await vi.advanceTimersByTimeAsync(latencyMs);
+
+  const demoButton = app
+    .findAll("button")
+    .find((button) => button.text() === "Смотреть демо");
+  if (selectDemo && demoButton) {
+    await demoButton.trigger("click");
+    await setVideoDuration(app, 60);
+    await vi.advanceTimersByTimeAsync(latencyMs * 3);
+  }
 }
 
 async function setVideoDuration(
@@ -63,10 +84,103 @@ afterEach(() => {
   disposePinia(pinia);
   window.history.replaceState(null, "", "/");
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
 describe("App", () => {
+  it("keeps the player hidden and ignores playback keys until a source is chosen", async () => {
+    const client = createStubSyncClient({ latencyMs });
+    const play = vi.spyOn(client, "play");
+    const seek = vi.spyOn(client, "seek");
+    const app = mountApp(client);
+    await submitName(app, "Семён", false);
+
+    expect(app.find(".room-video-selection").exists()).toBe(true);
+    expect(app.get(".room-view-screen").classes()).toContain(
+      "room-view-screen-empty",
+    );
+    expect(app.get(".room-player").isVisible()).toBe(false);
+    expect(app.get("video").attributes("src")).toBeUndefined();
+
+    for (const code of ["Space", "KeyJ", "KeyL", "ArrowLeft", "ArrowRight"]) {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { code, cancelable: true }),
+      );
+    }
+    expect(play).not.toHaveBeenCalled();
+    expect(seek).not.toHaveBeenCalled();
+  });
+
+  it("opens local files by input and drop, revokes URLs and reuses the same video", async () => {
+    const createObjectURL = vi
+      .fn()
+      .mockReturnValueOnce("blob:first")
+      .mockReturnValueOnce("blob:second");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static createObjectURL = createObjectURL;
+        static revokeObjectURL = revokeObjectURL;
+      },
+    );
+    const app = mountApp();
+    await submitName(app, "Семён", false);
+    const video = app.get("video").element;
+    const first = new File(["first"], "first.webm", { type: "video/webm" });
+    const input = app.get('input[type="file"]');
+    Object.defineProperty(input.element, "files", { value: [first] });
+    await input.trigger("change");
+
+    expect(createObjectURL).toHaveBeenCalledWith(first);
+    expect(app.get("video").attributes("src")).toBe("blob:first");
+    expect(app.find(".room-video-selection").exists()).toBe(false);
+    expect(app.get(".room-player").isVisible()).toBe(true);
+    expect(app.get(".room-view-screen").classes()).not.toContain(
+      "room-view-screen-empty",
+    );
+    expect(app.find('[aria-label="Демонстрационный ролик"]').exists()).toBe(
+      false,
+    );
+
+    await app.get('button[aria-label="Сменить видео"]').trigger("click");
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:first");
+    const second = new File(["second"], "second.webm", { type: "video/webm" });
+    await app
+      .get(".room-video-selection")
+      .trigger("drop", { dataTransfer: { files: [second] } });
+    expect(app.get("video").attributes("src")).toBe("blob:second");
+    expect(app.get("video").element).toBe(video);
+
+    await app.get('button[aria-label="Выйти из комнаты"]').trigger("click");
+    await vi.advanceTimersByTimeAsync(latencyMs);
+    expect(revokeObjectURL).toHaveBeenLastCalledWith("blob:second");
+    await submitName(app, "Семён", false);
+    expect(app.find(".room-video-selection").exists()).toBe(true);
+    expect(app.get("video").attributes("src")).toBeUndefined();
+  });
+
+  it("keeps the committed seek position while the media still reports its old time", async () => {
+    const app = mountApp();
+    await submitName(app, "Семён");
+    await setVideoDuration(app, 60);
+    const slider = app.get('input[aria-label="Позиция видео"]');
+    (slider.element as HTMLInputElement).value = "12.5";
+    await slider.trigger("change");
+    await app.get("video").trigger("timeupdate");
+    expect((slider.element as HTMLInputElement).valueAsNumber).toBe(12.5);
+
+    const video = app.get("video");
+    video.element.currentTime = 12.8;
+    await video.trigger("seeked");
+    expect((slider.element as HTMLInputElement).valueAsNumber).toBe(12.8);
+
+    video.element.currentTime = 13;
+    await video.trigger("timeupdate");
+    expect((slider.element as HTMLInputElement).valueAsNumber).toBe(13);
+  });
+
   it("unlocks the same video before creating a room", async () => {
     const client = createStubSyncClient({ latencyMs });
     const createRoom = vi.spyOn(client, "createRoom");

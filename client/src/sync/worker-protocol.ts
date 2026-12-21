@@ -24,6 +24,7 @@ export interface MediaReport {
   bufferedAheadMs: number;
   playerState: Presence["playerState"];
   hasSource: boolean;
+  ended?: boolean;
   /** Позиция видео, мс… */
   positionMs: number;
   /** …в этот момент по часам страницы. */
@@ -59,9 +60,24 @@ export type ToWorker =
   | { type: "createRoom"; name: string }
   | { type: "joinRoom"; roomId: RoomId; name: string }
   | { type: "leaveRoom" }
-  | { type: "intent"; intent: PlaybackIntent }
-  | { type: "proposeSource"; offer: SourceOffer }
-  | { type: "reportSourceMatch"; sourceRev: number; ok: boolean }
+  | {
+      type: "intent";
+      intent: PlaybackIntent;
+      roomId?: RoomId;
+      sourceRev?: number | null;
+    }
+  | {
+      type: "proposeSource";
+      offer: SourceOffer;
+      expectedSourceRev?: number | null;
+      roomId?: RoomId;
+    }
+  | {
+      type: "reportSourceMatch";
+      sourceRev: number;
+      ok: boolean | null;
+      roomId?: RoomId;
+    }
   /** Ответ на clock:ping: t1 — когда страница его получила. */
   | { type: "clock:pong"; t0: number; t1: number }
   | { type: "player:attach" }
@@ -71,6 +87,7 @@ export type ToWorker =
   | { type: "player:applied"; rev: number }
   /** Плееру нужна команда заново: загрузился другой файл или снят запрет на звук. */
   | { type: "player:reload" }
+  | { type: "player:enabled"; enabled: boolean }
   /**
    * Замер для контура подстройки: на кадре показана позиция positionMs
    * в момент atMain. frame — замер с показанного кадра, а не по запросу.

@@ -95,9 +95,24 @@ describe("createSyncClient", () => {
     expect(toWorker.slice(1)).toEqual([
       { type: "createRoom", name: "Аня" },
       { type: "joinRoom", roomId: "k7f3q", name: "Петя" },
-      { type: "intent", intent: { action: "play" } },
-      { type: "intent", intent: { action: "pause" } },
-      { type: "intent", intent: { action: "seek", positionMs: 5_000 } },
+      {
+        type: "intent",
+        sourceRev: null,
+        roomId: undefined,
+        intent: { action: "play" },
+      },
+      {
+        type: "intent",
+        sourceRev: null,
+        roomId: undefined,
+        intent: { action: "pause" },
+      },
+      {
+        type: "intent",
+        sourceRev: null,
+        roomId: undefined,
+        intent: { action: "seek", positionMs: 5_000 },
+      },
       {
         type: "proposeSource",
         offer: serverExamples.sourceState.payload.source,
@@ -120,6 +135,21 @@ describe("createSyncClient", () => {
       error: { code: "room_not_found", message: "gone" },
     });
     expect(errors).toEqual(["room_full"]);
+  });
+
+  it("передаёт комнату и условие первого выбора вместе с результатом сверки", () => {
+    fromWorker({ type: "state", state: roomState });
+    client.proposeSource(serverExamples.sourceState.payload.source, null);
+    client.reportSourceMatch(3, false);
+    expect(toWorker.slice(-2)).toEqual([
+      {
+        type: "proposeSource",
+        offer: serverExamples.sourceState.payload.source,
+        expectedSourceRev: null,
+        roomId: "k7f3q",
+      },
+      { type: "reportSourceMatch", sourceRev: 3, ok: false, roomId: "k7f3q" },
+    ]);
   });
 
   it("dispose: closed, воркеру — dispose, дальше тишина", () => {

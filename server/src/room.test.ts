@@ -340,6 +340,66 @@ describe("Room: барьер готовности", () => {
 });
 
 describe("Room: источник", () => {
+  it("останавливает комнату в конце фильма и повторно запускает с начала", () => {
+    const room = roomWith(1);
+    room.proposeSource("p1", { ...offer, durationMs: 2000 }, 0);
+    room.intent("p1", { action: "play" }, 1000);
+    expect(room.playback.status).toBe("playing");
+    const end = room.playback.anchorServerTime + 2000;
+
+    expect(room.tick(end - 1)).toEqual([]);
+    expect(room.tick(end)).toMatchObject([
+      {
+        to: "all",
+        msg: {
+          type: "playback:state",
+          payload: {
+            status: "paused",
+            positionMs: 2000,
+            setBy: null,
+          },
+        },
+      },
+    ]);
+    expect(room.tick(end + 1)).toEqual([]);
+    room.intent("p1", { action: "play" }, end + 100);
+    expect(room.playback).toMatchObject({ status: "playing", positionMs: 0 });
+  });
+
+  it("первый выбор в пустой комнате побеждает одновременное предложение", () => {
+    const room = roomWith(2);
+    room.proposeSource("p1", offer, 1_000, null);
+    const playback = { ...room.playback };
+    const out = room.proposeSource(
+      "p2",
+      { ...offer, fileName: "Другой фильм" },
+      2_000,
+      null,
+    );
+    expect(out).toMatchObject([
+      {
+        to: "p2",
+        msg: {
+          type: "source:state",
+          payload: {
+            source: { rev: 1, proposedBy: "p1", fileName: offer.fileName },
+          },
+        },
+      },
+    ]);
+    expect(room.playback).toEqual(playback);
+    expect(types(room.proposeSource("p2", offer, 3_000, 1))).toEqual([
+      "source:state",
+      "playback:state",
+    ]);
+    expect(room.proposeSource("p1", offer, 4_000, 1)).toMatchObject([
+      {
+        to: "p1",
+        msg: { type: "source:state", payload: { source: { rev: 2 } } },
+      },
+    ]);
+  });
+
   it("смена источника: номер растёт, сверки сброшены, пауза в начале", () => {
     const room = roomWith(2);
     room.intent("p1", { action: "play" }, 0);
@@ -444,6 +504,7 @@ describe("Room: источник", () => {
   it("у конца ролика не требует буфера больше оставшегося", () => {
     const room = roomWith(1);
     room.proposeSource("p1", { ...offer, durationMs: 60_000 }, 0);
+    room.matchSource("p1", 1, true);
     room.presence("p1", ready(room.playback.rev), 0);
     room.intent("p1", { action: "seek", positionMs: 59_000 }, 0);
     room.intent("p1", { action: "play" }, 0);
@@ -528,6 +589,7 @@ describe("Room: снимок во время ожидания", () => {
     (operation) => {
       const room = roomWith(1);
       room.proposeSource("p1", offer, 0);
+      room.matchSource("p1", 1, true);
       room.presence("p1", ready(0), 0);
       const started = room.intent("p1", { action: "play" }, 1_000);
       const hold = started.find((item) => item.msg.type === "playback:hold");
@@ -560,4 +622,34 @@ describe("Room: снимок во время ожидания", () => {
       expect(types(room.tick(11_000))).toEqual(["playback:state"]);
     },
   );
+});
+
+it("does not hold startup for mismatched, exhausted or unchecked copies", () => {
+  const room = roomWith(3);
+  room.proposeSource("p1", { ...offer, durationMs: 120000 }, 0);
+  room.matchSource("p1", 1, true);
+  room.matchSource("p2", 1, false);
+  for (const peer of ["p1", "p2", "p3"])
+    room.presence(
+      peer,
+      ready(room.playback.rev, { bufferedAheadMs: peer === "p1" ? 5000 : 0 }),
+      0,
+    );
+  room.intent("p1", { action: "play" }, 100);
+  expect(room.waitingFor).toEqual(["p1"]);
+  room.presence("p1", ready(room.playback.rev), 101);
+  expect(room.playback.status).toBe("playing");
+});
+it("invalidating or rejecting a check releases a barrier with the current time", () => {
+  const room = roomWith(1);
+  room.proposeSource("p1", offer, 0);
+  room.matchSource("p1", 1, true);
+  room.presence("p1", ready(0), 0);
+  room.intent("p1", { action: "play" }, 100);
+  room.matchSource("p1", 1, null, 200);
+  expect(room.playback.status).toBe("playing");
+  expect(room.playback.anchorServerTime).toBe(500);
+  expect(room.join("p2", "P2", "t")[1]).toMatchObject({
+    msg: { payload: { checks: [] } },
+  });
 });

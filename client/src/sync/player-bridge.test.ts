@@ -422,3 +422,60 @@ describe("createPlayerBridge", () => {
     expect(count("player:detach")).toBe(1);
   });
 });
+
+it("keeps an out-of-range copy at its end and resumes on a valid room seek", () => {
+  Object.defineProperty(video, "duration", { value: 2, configurable: true });
+  Object.defineProperty(video, "ended", {
+    get: () => video.currentTime >= 2,
+    configurable: true,
+  });
+  command({
+    kind: "play",
+    rev: 1,
+    positionMs: 5000,
+    atMain: performance.now(),
+    rate: 1,
+    leadMs: 0,
+  });
+  expect(video.currentTime).toBe(2);
+  expect(video.paused).toBe(true);
+  expect(video.plays).toBe(0);
+  expect(lastReport()).toMatchObject({ hasSource: true, ended: true });
+  command({
+    kind: "play",
+    rev: 2,
+    positionMs: 500,
+    atMain: performance.now(),
+    rate: 1,
+    leadMs: 0,
+  });
+  expect(video.currentTime).toBe(0.5);
+  expect(video.paused).toBe(false);
+  expect(video.plays).toBe(1);
+});
+it("cancels scheduled starts and ignores commands before consent", () => {
+  command({
+    kind: "play",
+    rev: 1,
+    positionMs: 0,
+    atMain: performance.now() + 100,
+    rate: 1,
+    leadMs: 0,
+  });
+  bridge.setEnabled!(false);
+  vi.advanceTimersByTime(200);
+  expect(video.plays).toBe(0);
+  command({ kind: "seek", positionMs: 5000 });
+  expect(video.currentTime).toBe(0);
+  bridge.setEnabled!(true);
+  command({
+    kind: "play",
+    rev: 2,
+    positionMs: 1000,
+    atMain: performance.now(),
+    rate: 1,
+    leadMs: 0,
+  });
+  expect(video.plays).toBe(1);
+  expect(toWorker).toContainEqual({ type: "player:enabled", enabled: true });
+});

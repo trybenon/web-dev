@@ -111,6 +111,14 @@ export class SyncEngine {
   private lastHeardAt = 0;
   /** Команды, отданные без связи: уйдут, когда соединение заработает. */
   private queue: ClientMessage[] = [];
+  private queuedIntents: {
+    message: ClientMessage;
+    roomId: string;
+    sourceRev: number | null;
+  }[] = [];
+  private playbackEnabled = true;
+  private presenceTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastPresenceAt = -Infinity;
 
   private room: RoomView | null = null;
   private myName = "";
@@ -179,13 +187,54 @@ export class SyncEngine {
       case "leaveRoom":
         this.leave();
         return;
-      case "intent":
-        this.send({ type: "playback:intent", payload: message.intent });
+      case "intent": {
+        if (
+          !this.room ||
+          !this.playbackEnabled ||
+          (message.roomId !== undefined &&
+            message.roomId !== this.room.roomId) ||
+          (message.sourceRev !== undefined &&
+            message.sourceRev !== (this.source.source?.rev ?? null))
+        )
+          return;
+        const intent: ClientMessage = {
+          type: "playback:intent",
+          payload: message.intent,
+        };
+        if (this.connection === "online" && !this.rejoining)
+          this.sendNow(intent);
+        else {
+          this.queuedIntents.push({
+            message: intent,
+            roomId: this.room.roomId,
+            sourceRev: this.source.source?.rev ?? null,
+          });
+          if (this.queuedIntents.length > MAX_QUEUE) this.queuedIntents.shift();
+        }
         return;
+      }
       case "proposeSource":
-        this.send({ type: "source:propose", payload: message.offer });
+        if (
+          message.roomId !== undefined &&
+          (message.roomId !== this.room?.roomId || this.connection !== "online")
+        )
+          return;
+        this.send({
+          type: "source:propose",
+          payload: {
+            ...message.offer,
+            ...(message.expectedSourceRev !== undefined
+              ? { expectedSourceRev: message.expectedSourceRev }
+              : {}),
+          },
+        });
         return;
       case "reportSourceMatch":
+        if (
+          message.roomId !== undefined &&
+          (message.roomId !== this.room?.roomId || this.connection !== "online")
+        )
+          return;
         this.send({
           type: "source:matched",
           payload: { sourceRev: message.sourceRev, ok: message.ok },
@@ -216,6 +265,22 @@ export class SyncEngine {
           this.appliedRev = message.rev;
           this.sendPresence();
         }
+        return;
+      case "player:enabled":
+        this.playbackEnabled = message.enabled;
+        this.commandRev = -1;
+        this.appliedRev = -1;
+        {
+          const clocks = this.clocks();
+          if (this.playback && clocks)
+            this.execute(
+              this.controller.suspend(this.now(), 0),
+              this.playback,
+              clocks,
+            );
+        }
+        this.apply();
+        this.sendPresence();
         return;
       case "player:reload":
         this.appliedRev = -1;
@@ -413,11 +478,25 @@ export class SyncEngine {
         );
         return;
       }
-      case "source:state":
+      case "source:state": {
         if (!this.room) return;
+        const previousRev = this.source.source?.rev;
+        const previousMismatch = this.fileMismatch();
         this.source = message.payload;
+        if (
+          previousRev !== this.source.source?.rev ||
+          previousMismatch !== this.fileMismatch()
+        ) {
+          const decision = this.controller.suspend(this.now(), 0);
+          const clocks = this.clocks();
+          if (this.playback && clocks && this.playerAttached) {
+            this.execute(decision, this.playback, clocks);
+          }
+          this.sendPresence();
+        }
         this.emit();
         return;
+      }
       case "media:token": {
         const { requestId, ...credentials } = message.payload;
         this.post({ type: "mediaToken", requestId, credentials });
@@ -469,6 +548,15 @@ export class SyncEngine {
       : EMPTY_SOURCE;
     // снимок применяем всегда, даже если ревизия та же: плеер мог уйти
     this.commandRev = -1;
+    const queued = this.queuedIntents;
+    this.queuedIntents = [];
+    for (const intent of queued) {
+      if (
+        intent.roomId === this.room.roomId &&
+        intent.sourceRev === (this.source.source?.rev ?? null)
+      )
+        this.sendNow(intent.message);
+    }
     this.emit();
     this.apply();
     this.sendPresence();
@@ -578,6 +666,10 @@ export class SyncEngine {
   }
 
   private clearRoom(): void {
+    clearTimeout(this.presenceTimer);
+    this.presenceTimer = undefined;
+    this.lastPresenceAt = -Infinity;
+    this.queuedIntents = [];
     this.room = null;
     this.sessionToken = null;
     this.entryPending = false;
@@ -629,7 +721,14 @@ export class SyncEngine {
   /** Отправить плееру команду для текущего состояния, если ещё не отправляли. */
   private apply(): void {
     const playback = this.playback;
-    if (!playback || !this.room || !this.playerAttached) return;
+    if (
+      !playback ||
+      !this.room ||
+      !this.playerAttached ||
+      !this.playbackEnabled ||
+      this.rejoining
+    )
+      return;
     if (playback.rev === this.commandRev) return;
     const clocks = this.clocks();
     // без калибровки якорь не перевести в часы страницы: дождёмся замеров
@@ -680,6 +779,15 @@ export class SyncEngine {
   private onMedia(media: MediaReport): void {
     const before = this.media;
     this.media = media;
+    if (media.ended && !before?.ended) {
+      const clocks = this.clocks();
+      if (clocks && this.playback)
+        this.execute(
+          this.controller.suspend(this.now(), 0),
+          this.playback,
+          clocks,
+        );
+    }
     // файл сменился или пропал: старое подтверждение больше не считается
     if (before?.hasSource && !media.hasSource) this.appliedRev = -1;
     // перематывается или ждёт данных: на это время контур не измеряет
@@ -729,7 +837,7 @@ export class SyncEngine {
     const clocks = this.clocks();
     if (!clocks || playback?.status !== "playing") return;
     if (playback.rev !== this.commandRev || isBusy(this.media)) return;
-    if (this.fileMismatch()) return;
+    if (!this.playbackEnabled || this.media?.ended) return;
     const { atWorker, errorMs } = errorAt(playback, positionMs, atMain, clocks);
     // до старта и в первые мгновения после него ошибка ничего не значит
     if (atWorker < this.startAt + SAMPLES_AFTER_START_MS) return;
@@ -744,9 +852,10 @@ export class SyncEngine {
     if (!clocks || playback?.status !== "playing" || !this.playerAttached) {
       return;
     }
-    // без файла или с чужим файлом подстраивать не к чему — по той же
-    // причине отклонение в отчёте null (protocol.md, «Присутствие»)
-    if (!this.media?.hasSource || this.fileMismatch()) return;
+    // Коррекция разрешена после согласия, пока локальная копия не закончилась.
+    // Несовпадение сохраняет deviationMs=null для компенсации голоса.
+    if (!this.media?.hasSource || !this.playbackEnabled || this.media.ended)
+      return;
     if (playback.rev !== this.commandRev || now < this.startAt) return;
     // кадров нет (вкладка в фоне или браузер без rVFC): спрашиваем позицию сами
     if (now - this.lastFrameAt > FRAMES_STALE_MS) {
@@ -784,6 +893,18 @@ export class SyncEngine {
     const serverNow = this.serverClock.serverNow();
     if (!media || !this.room || this.connection !== "online") return;
     if (serverNow === null) return;
+    // Объединяем всплески событий, сохраняя серверный лимит сообщений.
+    const remaining = 100 - (this.now() - this.lastPresenceAt);
+    if (remaining > 0) {
+      this.presenceTimer ??= setTimeout(() => {
+        this.presenceTimer = undefined;
+        this.sendPresence();
+      }, remaining);
+      return;
+    }
+    clearTimeout(this.presenceTimer);
+    this.presenceTimer = undefined;
+    this.lastPresenceAt = this.now();
     const deviation = this.deviation();
     this.sendNow({
       type: "presence:update",

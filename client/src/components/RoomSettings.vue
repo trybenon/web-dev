@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { RoomView } from "../sync";
+import type { RoomView, SourceView } from "../sync";
 import ParticipantList from "./ParticipantList.vue";
 import soundIcon from "../assets/room/soundIcon.svg";
 import soundOffIcon from "../assets/room/soundOffIcon.svg";
 
-defineProps<{ room: RoomView; volume: number }>();
+defineProps<{ room: RoomView; volume: number; source?: SourceView }>();
 
 const emit = defineEmits<{
   close: [];
@@ -41,7 +41,7 @@ function commitVolume(value: number | number[]): void {
       </svg>
     </el-button>
 
-    <ParticipantList :peers="room.peers" :you="room.you" />
+    <ParticipantList :peers="room.peers" :you="room.you" :source="source" />
     <div class="room-settings-volume">
       <span>Громкость видео</span>
 

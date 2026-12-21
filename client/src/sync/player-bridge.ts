@@ -39,6 +39,8 @@ export interface BridgeVideo {
   readonly readyState: number;
   readonly currentSrc: string;
   readonly error: unknown;
+  readonly ended?: boolean;
+  readonly duration?: number;
   readonly buffered: {
     readonly length: number;
     start(index: number): number;
@@ -107,19 +109,38 @@ export function createPlayerBridge(
   /** Видео остановилось за данными: событие waiting без playing после него. */
   let stalled = false;
   let disposed = false;
+  let enabled = true;
 
   function hasSource(): boolean {
     return video.currentSrc !== "" && !video.error;
   }
 
+  function durationMs(): number | null {
+    return Number.isFinite(video.duration) && video.duration! > 0
+      ? video.duration! * 1000
+      : null;
+  }
+
   function seekIfFar(positionMs: number, toleranceMs: number): void {
+    const end = durationMs();
+    if (end !== null) positionMs = Math.min(positionMs, end);
     if (Math.abs(video.currentTime * 1000 - positionMs) > toleranceMs) {
       video.currentTime = positionMs / 1000;
     }
   }
 
   function start(command: PlayCommand): void {
+    if (!enabled) return;
     const now = performance.now();
+    const target =
+      command.positionMs + Math.max(0, now - command.atMain) * command.rate;
+    const end = durationMs();
+    if (end !== null && target >= end) {
+      video.pause();
+      seekIfFar(end, PAUSED_TOLERANCE_MS);
+      report();
+      return;
+    }
     if (video.paused) {
       // опоздали к якорю — начинаем с того места, где комната будет при старте
       const lateMs = Math.max(0, now + command.leadMs - command.atMain);
@@ -143,9 +164,10 @@ export function createPlayerBridge(
   }
 
   function execute(command: PlayerCommand): void {
+    if (!enabled) return;
     switch (command.kind) {
       case "seek":
-        video.currentTime = command.positionMs / 1000;
+        seekIfFar(command.positionMs, 0);
         report();
         return;
       case "rate":
@@ -206,6 +228,7 @@ export function createPlayerBridge(
       bufferedAheadMs: bufferedAheadMs(ranges, video.currentTime),
       playerState: playerState(),
       hasSource: hasSource(),
+      ended: video.ended ?? false,
       positionMs: video.currentTime * 1000,
       atMain: performance.now(),
     });
@@ -274,6 +297,16 @@ export function createPlayerBridge(
   report();
 
   return {
+    setEnabled(value) {
+      if (disposed || enabled === value) return;
+      enabled = value;
+      clearTimeout(playTimer);
+      current = null;
+      unconfirmed = null;
+      if (!enabled) video.pause();
+      port.setEnabled(value);
+      report();
+    },
     unlock() {
       if (disposed) return Promise.resolve();
       // Safari разрешает звук только элементу, запущенному прямо в обработчике

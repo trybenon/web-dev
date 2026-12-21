@@ -39,6 +39,7 @@ export interface PlayerChannel {
   report(media: MediaReport): void;
   applied(rev: number): void;
   reload(): void;
+  setEnabled(enabled: boolean): void;
   sample(positionMs: number, atMain: number, frame: boolean): void;
   visible(): void;
 }
@@ -167,13 +168,41 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
     createRoom: (name) => send({ type: "createRoom", name }),
     joinRoom: (roomId, name) => send({ type: "joinRoom", roomId, name }),
     leaveRoom: () => send({ type: "leaveRoom" }),
-    play: () => send({ type: "intent", intent: { action: "play" } }),
-    pause: () => send({ type: "intent", intent: { action: "pause" } }),
+    play: () =>
+      send({
+        type: "intent",
+        roomId: state.room?.roomId,
+        sourceRev: state.source.source?.rev ?? null,
+        intent: { action: "play" },
+      }),
+    pause: () =>
+      send({
+        type: "intent",
+        roomId: state.room?.roomId,
+        sourceRev: state.source.source?.rev ?? null,
+        intent: { action: "pause" },
+      }),
     seek: (positionMs) =>
-      send({ type: "intent", intent: { action: "seek", positionMs } }),
-    proposeSource: (offer) => send({ type: "proposeSource", offer }),
+      send({
+        type: "intent",
+        roomId: state.room?.roomId,
+        sourceRev: state.source.source?.rev ?? null,
+        intent: { action: "seek", positionMs },
+      }),
+    proposeSource: (offer, expectedSourceRev) =>
+      send({
+        type: "proposeSource",
+        offer,
+        ...(expectedSourceRev !== undefined ? { expectedSourceRev } : {}),
+        ...(state.room ? { roomId: state.room.roomId } : {}),
+      }),
     reportSourceMatch: (sourceRev, ok) =>
-      send({ type: "reportSourceMatch", sourceRev, ok }),
+      send({
+        type: "reportSourceMatch",
+        sourceRev,
+        ok,
+        ...(state.room ? { roomId: state.room.roomId } : {}),
+      }),
 
     requestMediaToken() {
       if (disposed) {
@@ -225,6 +254,7 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
     report: (media) => send({ type: "player:media", media }),
     applied: (rev) => send({ type: "player:applied", rev }),
     reload: () => send({ type: "player:reload" }),
+    setEnabled: (enabled) => send({ type: "player:enabled", enabled }),
     sample: (positionMs, atMain, frame) =>
       send({ type: "player:sample", positionMs, atMain, frame }),
     visible: () => send({ type: "player:visible" }),
