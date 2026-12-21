@@ -138,5 +138,7 @@ test("синхронный просмотр: старт, пауза, поздн�
     await page.evaluate(() =>
       (window as unknown as SyncTestWindow).syncTest.client.dispose(),
     );
+    // видео продолжает играть и отнимало бы процессор у следующих тестов
+    await page.context().close();
   }
 });
