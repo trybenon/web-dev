@@ -1,4 +1,6 @@
 .room-settings {
+  --room-settings-label-width: 125px;
+
   min-width: 0;
   padding: 8px;
   background: var(--surface);
@@ -23,10 +25,10 @@
 
 .room-settings-volume {
   display: grid;
-  grid-template-columns: auto 28px minmax(0, 1fr);
+  grid-template-columns: var(--room-settings-label-width) 28px minmax(0, 1fr);
   align-items: center;
   gap: 6px;
-  margin-block-start: auto;
+  margin-block-start: 8px;
   padding-block-start: 8px;
   border-block-start: 1px solid var(--border);
   color: var(--text-h);
@@ -88,4 +90,8 @@
 
 .room-settings-volume-control:hover .room-settings-volume-tip {
   visibility: visible;
+}
+
+.room-settings-voices {
+  margin-block-start: 8px;
 }

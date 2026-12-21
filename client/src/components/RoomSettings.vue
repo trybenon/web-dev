@@ -1,8 +1,18 @@
 <script setup lang="ts">
 import type { RoomView, SourceView } from "../sync";
 import ParticipantList from "./ParticipantList.vue";
+import AudioDeviceSettings from "./AudioDeviceSettings.vue";
 import soundIcon from "../assets/room/soundIcon.svg";
 import soundOffIcon from "../assets/room/soundOffIcon.svg";
+import { useVoiceStore } from "../livekit/voice";
+
+const voice = useVoiceStore();
+
+function updateVoicesVolume(value: number | number[]): void {
+  if (typeof value === "number") {
+    voice.voicesVolume = value;
+  }
+}
 
 defineProps<{ room: RoomView; volume: number; source?: SourceView }>();
 
@@ -42,6 +52,7 @@ function commitVolume(value: number | number[]): void {
     </el-button>
 
     <ParticipantList :peers="room.peers" :you="room.you" :source="source" />
+    <AudioDeviceSettings />
     <div class="room-settings-volume">
       <span>Громкость видео</span>
 
@@ -72,6 +83,45 @@ function commitVolume(value: number | number[]): void {
             :style="{ insetInlineStart: `${volume}%` }"
           >
             {{ volume }}%
+          </span>
+        </div>
+      </div>
+    </div>
+    <div class="room-settings-volume room-settings-voices">
+      <span>Громкость чата</span>
+      <button
+        type="button"
+        class="room-settings-sound"
+        :aria-label="
+          voice.voicesVolume === 0
+            ? 'Включить звук чата'
+            : 'Выключить звук чата'
+        "
+        :aria-pressed="voice.voicesVolume === 0"
+        @click="voice.toggleVoicesVolume()"
+      >
+        <img
+          :src="voice.voicesVolume === 0 ? soundOffIcon : soundIcon"
+          alt=""
+        />
+      </button>
+      <div class="room-settings-volume-control">
+        <el-slider
+          class="room-settings-volume-slider"
+          aria-label="Громкость чата"
+          :model-value="voice.voicesVolume"
+          :min="0"
+          :max="100"
+          :show-tooltip="false"
+          @update:model-value="updateVoicesVolume"
+        />
+
+        <div class="room-settings-volume-guide" aria-hidden="true">
+          <span
+            class="room-settings-volume-tip"
+            :style="{ insetInlineStart: `${voice.voicesVolume}%` }"
+          >
+            {{ voice.voicesVolume }}%
           </span>
         </div>
       </div>
