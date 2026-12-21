@@ -15,7 +15,8 @@ export type {
   SourceView,
   SyncClient,
   SyncError,
-  SyncState,
+  SyncHealth,
+  SyncState
 } from "./types";
 export type { SyncClientOptions } from "./client";
 export type { BridgeVideo } from "./player-bridge";

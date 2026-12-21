@@ -24,6 +24,7 @@ const roomState: SyncState = {
   playback: serverExamples.playbackState.payload,
   hold: null,
   source: { source: null, checks: [] },
+  health: "ok"
 };
 
 beforeEach(() => {
@@ -89,6 +90,8 @@ describe("createSyncClient", () => {
     client.play();
     client.pause();
     client.seek(5_000);
+    client.waitForPeers();
+    client.resync();
     client.proposeSource(serverExamples.sourceState.payload.source);
     client.reportSourceMatch(3, false);
     client.leaveRoom();
@@ -113,6 +116,13 @@ describe("createSyncClient", () => {
         roomId: undefined,
         intent: { action: "seek", positionMs: 5_000 },
       },
+      {
+        type: "intent",
+        sourceRev: null,
+        roomId: undefined,
+        intent: { action: "wait" },
+      },
+      { type: "resync" },
       {
         type: "proposeSource",
         offer: serverExamples.sourceState.payload.source,

@@ -1,0 +1,51 @@
+.sync-actions {
+    position: absolute;
+    z-index: 1;
+    inset-inline-end: 16px;
+    inset-block-start: 16px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    max-width: calc(100% - 32px);
+    box-sizing: border-box;
+    padding: 10px 10px 10px 18px;
+    border-radius: 12px;
+    background-color: rgb(0 0 0 / 80%);
+    color: var(--text-h);
+    font-size: 24px;
+}
+
+.sync-actions-button {
+    padding: 8px 16px;
+    border: 2px solid var(--accent-border);
+    border-radius: 8px;
+    background-color: var(--accent-bg);
+    color: var(--text-h);
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.sync-actions-button:hover,
+.sync-actions-button:focus-visible {
+    border-color: var(--accent);
+}
+
+/* на телефоне вдвое крупная плашка закрыла бы полвидео */
+@media (width <= 720px) {
+    .sync-actions {
+        inset-inline-end: 8px;
+        inset-block-start: 8px;
+        gap: 8px;
+        max-width: calc(100% - 16px);
+        padding: 6px 6px 6px 10px;
+        border-radius: 8px;
+        font-size: 16px;
+    }
+
+    .sync-actions-button {
+        padding: 5px 10px;
+        border-width: 1px;
+        border-radius: 6px;
+    }
+}

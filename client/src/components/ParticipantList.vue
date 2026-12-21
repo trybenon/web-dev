@@ -1,36 +1,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { PeerView, RoomView, SourceView } from "../sync";
+import type { RoomView, SourceView } from "../sync";
+import { peerStatus } from "./peer-status";
 
 const props = defineProps<{
   peers: RoomView["peers"];
   you: RoomView["you"];
   source?: SourceView;
 }>();
-
-function getStatus(peer: PeerView): string | null {
-  if (peer.connection === "reconnecting") {
-    return "Переподключается";
-  }
-
-  const presence = peer.presence;
-  if (!presence?.hasSource) return null;
-
-  if (presence.playerState === "seeking") {
-    return "Синхронизация";
-  }
-
-  if (presence.playerState === "buffering" || presence.readyState < 3) {
-    return "Загружается";
-  }
-
-  const delay = presence.deviationMs;
-  if (delay !== null && delay >= 1000) {
-    return `Отстаёт на ${Math.round(delay / 1000)} с`;
-  }
-
-  return "Готов";
-}
 
 const participants = computed(() =>
   props.peers.map((peer) => {
@@ -44,7 +21,7 @@ const participants = computed(() =>
     }
     return {
       peer,
-      status: getStatus(peer),
+      status: peerStatus(peer)?.label,
       sourceStatus,
       mismatch: check?.ok === false,
     };

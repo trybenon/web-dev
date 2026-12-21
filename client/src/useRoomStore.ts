@@ -53,7 +53,12 @@ export const useRoomStore = defineStore("room", () => {
   function seek(positionMs: number): void {
     client.seek(positionMs);
   }
-
+  function waitForPeers() {
+    client.waitForPeers();
+  }
+  function resync(){
+    client.resync();
+  }
   function seekBy(deltaMs: number, durationMs: number): void {
     const playback = state.value.playback;
     const end = state.value.source.source?.durationMs ?? durationMs;
@@ -104,6 +109,8 @@ export const useRoomStore = defineStore("room", () => {
     play,
     pause,
     seek,
+    waitForPeers,
+    resync,
     seekBy,
     serverNow,
     proposeSource,

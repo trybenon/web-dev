@@ -1201,6 +1201,98 @@ describe("SyncEngine: контур подстройки", () => {
     }
     expect(commands().slice(before)).toEqual([{ kind: "rate", rate: 2.04 }]);
   });
+  /** Три перемотки подряд не помогают — после третьей контур сдаётся. */
+  function giveUp(): void {
+    for (let i = 0; i < 3; i++) {
+      expect(framesUntilDecision(900).at(-1)?.kind).toBe("seek");
+    }
+    expect(framesUntilDecision(900, 3_000)).toEqual([]);
+  }
+
+  const lastHealth = () =>
+    socket().ofType("presence:update").at(-1)?.payload.health;
+
+  it("перемотал — «догоняет»; три неудачи — сдался, и комната об этом знает", () => {
+    startPlaying();
+    expect(state().health).toBe("ok");
+    expect(framesUntilDecision(900).at(-1)?.kind).toBe("seek");
+    expect(state().health).toBe("catching_up");
+    expect(lastHealth()).toBe("catching_up");
+
+    for (let i = 0; i < 2; i++) framesUntilDecision(900);
+    expect(framesUntilDecision(900, 3_000)).toEqual([]);
+    expect(state().health).toBe("failed");
+    expect(lastHealth()).toBe("failed");
+    // сдался — плеер больше не трогает, сколько бы ни отставал
+    expect(framesUntilDecision(5_000, 3_000)).toEqual([]);
+  });
+
+  it("«Синхронизироваться заново» — команда комнаты заново, контур снова работает", () => {
+    startPlaying();
+    giveUp();
+    const plays = commands().filter((c) => c.kind === "play").length;
+
+    engine.handle({ type: "resync" });
+
+    expect(commands().filter((c) => c.kind === "play")).toHaveLength(plays + 1);
+    expect(state().health).toBe("ok");
+    expect(lastHealth()).toBe("ok");
+    expect(framesUntilDecision(900, 3_000).at(-1)?.kind).toBe("seek");
+  });
+
+  it("новая команда комнаты тоже снимает отказ; вне комнаты отказа нет", () => {
+    startPlaying();
+    giveUp();
+    socket().receive({
+      type: "playback:state",
+      payload: { ...playing(5_000, now() + SERVER), rev: 6, status: "paused" },
+    });
+    expect(state().health).toBe("ok");
+
+    // снова играем и снова сдаёмся — потом выходим из комнаты
+    anchorAt = now() + 200;
+    socket().receive({
+      type: "playback:state",
+      payload: { ...playing(0, anchorAt + SERVER), rev: 7 },
+    });
+    vi.advanceTimersByTime(600);
+    giveUp();
+    expect(state().health).toBe("failed");
+    engine.handle({ type: "leaveRoom" });
+    expect(state().health).toBe("ok");
+  });
+  it.each([
+    [
+      "смена источника",
+      () =>
+        socket().receive({
+          type: "source:state",
+          payload: {
+            source: serverExamples.sourceState.payload.source,
+            checks: [],
+          },
+        }),
+    ],
+    [
+      "выключенный плеер",
+      () => engine.handle({ type: "player:enabled", enabled: false }),
+    ],
+    [
+      "конец своего файла",
+      () =>
+        engine.handle({
+          type: "player:media",
+          media: media({ ended: true, playerState: "paused" }),
+        }),
+    ],
+  ])("%s тоже снимает отказ", (_, reset) => {
+    startPlaying();
+    giveUp();
+    reset();
+    expect(state().health).toBe("ok");
+    vi.advanceTimersByTime(100); // отчёты уходят не чаще раза в 100 мс
+    expect(lastHealth()).toBe("ok");
+  });
 });
 
 it("drops an offline seek when the source changed before reconnect", () => {
