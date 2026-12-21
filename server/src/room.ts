@@ -436,7 +436,7 @@ export class Room {
     });
     const waitingFor = new Set(
       [...this.members.values()]
-        .filter((m) => this.holds(m))
+        .filter((m) => this.holds(m, reason))
         .map((m) => m.peerId),
     );
     // ждать некого: ни у кого нет файла
@@ -459,7 +459,7 @@ export class Room {
     // копия: удаляем из множества, по которому идём
     for (const peerId of [...barrier.waitingFor]) {
       const m = this.members.get(peerId);
-      if (!m || !this.holds(m) || this.isReady(m)) {
+      if (!m || !this.holds(m, barrier.reason) || this.isReady(m)) {
         barrier.waitingFor.delete(peerId);
       }
     }
@@ -485,13 +485,17 @@ export class Room {
     };
   }
 
-  /** Держит ли участник старт: наблюдатель без файла комнату не держит. */
-  private holds(m: Member): boolean {
-    return (
-      m.connection === "online" &&
-      m.presence?.hasSource === true &&
-      (!this.source || this.checks.some((c) => c.peerId === m.peerId && c.ok))
-    );
+  /**
+   * Держит ли участник старт. Наблюдатель без файла и тот, чей файл
+   * не совпал с общим, комнату не держат. Кто ещё не сверил файл, держит
+   * только по просьбе «Подождать»: новичок уже грузит видео, а сверка
+   * придёт вместе с метаданными.
+   */
+  private holds(m: Member, reason: HoldReason): boolean {
+    if (m.connection !== "online" || !m.presence?.hasSource) return false;
+    if (!this.source) return true;
+    const check = this.checks.find((c) => c.peerId === m.peerId);
+    return check ? check.ok : reason === "lagging";
   }
 
   private isReady(m: Member): boolean {

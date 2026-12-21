@@ -57,15 +57,16 @@ export function peerStatus(peer: PeerView): PeerStatus | null {
 
 /**
  * Кого из других участников стоит подождать: грузится, отстал или сдался.
- * Когда у комнаты есть общий файл, барьер ждёт только тех, чей файл с ним
- * совпал (room.ts, holds), — остальных «Подождать» не дождётся.
+ * Тех, чей файл точно не совпал с общим, «Подождать» не дождётся: барьер их
+ * пропускает (room.ts, holds). Кто ещё не сверил файл — ждём: у новичка
+ * видео уже грузится, а сверка придёт только вместе с метаданными.
  */
 export function laggingPeers(room: RoomView, source?: SourceView): PeerView[] {
-  const waitable = (peerId: string) =>
-    !source?.source ||
-    source.checks.some((check) => check.peerId === peerId && check.ok);
+  const mismatched = (peerId: string) =>
+    !!source?.source &&
+    source.checks.some((check) => check.peerId === peerId && !check.ok);
   return room.peers.filter((peer) => {
-    if (peer.peerId === room.you || !waitable(peer.peerId)) return false;
+    if (peer.peerId === room.you || mismatched(peer.peerId)) return false;
     const kind = peerStatus(peer)?.kind;
     return kind === "loading" || kind === "behind" || kind === "failed";
   });

@@ -691,6 +691,51 @@ describe("Room: подождать отставших", () => {
     expect(room.waitingFor).toEqual([]);
   });
 
+  /**
+   * В комнате общий файл. p1 смотрит, p2 выбрал видео, но метаданных ещё нет,
+   * поэтому и сверки от него нет.
+   */
+  function playingWithUnchecked(): Room {
+    const room = roomWith(2);
+    room.proposeSource("p1", { ...offer, durationMs: 120_000 }, 0);
+    room.matchSource("p1", 1, true, 0);
+    room.presence("p1", ready(room.playback.rev), 0);
+    room.intent("p1", { action: "play" }, 0);
+    room.presence("p1", ready(room.playback.rev), 100);
+    room.presence("p2", ready(-1, { readyState: 0, bufferedAheadMs: 0 }), 500);
+    return room;
+  }
+
+  it("ждёт и того, кто ещё не сверил файл: старт после сверки и загрузки", () => {
+    const room = playingWithUnchecked();
+    expect(room.playback.status).toBe("playing");
+    room.intent("p1", { action: "wait" }, 5_000);
+    const rev = room.playback.rev;
+    room.presence("p1", ready(rev), 5_100);
+    expect(room.waitingFor).toEqual(["p2"]);
+
+    // файл совпал, но ещё не догрузился — ждём дальше
+    room.matchSource("p2", 1, true, 6_000);
+    expect(room.waitingFor).toEqual(["p2"]);
+
+    room.presence("p2", ready(rev), 7_000);
+    expect(room.playback.status).toBe("playing");
+  });
+
+  it("файл новичка не совпал — дольше не ждём", () => {
+    const room = playingWithUnchecked();
+    room.intent("p1", { action: "wait" }, 5_000);
+    room.presence("p1", ready(room.playback.rev), 5_100);
+    room.matchSource("p2", 1, false, 6_000);
+    expect(room.playback.status).toBe("playing");
+  });
+
+  it("обычные запуск и перемотка несверенного по-прежнему не ждут", () => {
+    const room = playingWithUnchecked();
+    room.intent("p1", { action: "seek", positionMs: 30_000 }, 5_000);
+    expect(room.waitingFor).toEqual(["p1"]);
+  });
+
   it("на паузе и во время ожидания просьба ничего не меняет", () => {
     const room = roomWith(2);
     room.presence("p1", ready(0), 0);

@@ -86,14 +86,15 @@ describe("laggingPeers", () => {
     ]);
   });
 
-  it("с общим файлом ждать стоит только тех, чей файл с ним совпал", () => {
+  it("с общим файлом не ждём только тех, чей файл точно другой", () => {
     const room: RoomView = {
       roomId: "r",
       you: "me",
       peers: [
         peer("matched", { readyState: 1 }),
         peer("other", { readyState: 1 }),
-        peer("unchecked", { readyState: 1 }),
+        // видео уже грузится, но метаданных нет — сверки тоже ещё нет
+        peer("unchecked", { readyState: 0 }),
       ],
     };
     const { source } = serverExamples.sourceState.payload;
@@ -103,7 +104,7 @@ describe("laggingPeers", () => {
     ];
 
     expect(laggingPeers(room, { source, checks }).map((p) => p.peerId)).toEqual(
-      ["matched"],
+      ["matched", "unchecked"],
     );
     // общего файла ещё нет — барьер ждёт всех, сверка ни при чём
     expect(laggingPeers(room, { source: null, checks: [] })).toHaveLength(3);
