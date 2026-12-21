@@ -694,6 +694,11 @@ export class SyncEngine {
     this.appliedRev = -1;
     this.commandRev = -1;
     this.startAt = Infinity;
+    // отказ подстройки относился к этой комнате, в следующую не переносим
+    if (this.health !== "ok") {
+      this.controller.suspend(this.now(), 0);
+      this.health = "ok";
+    }
   }
 
   private dispose(): void {

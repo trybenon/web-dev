@@ -1261,6 +1261,20 @@ describe("SyncEngine: контур подстройки", () => {
     engine.handle({ type: "leaveRoom" });
     expect(state().health).toBe("ok");
   });
+
+  it("отказ не переезжает в следующую комнату", () => {
+    startPlaying();
+    giveUp();
+    expect(state().health).toBe("failed");
+    engine.handle({ type: "leaveRoom" });
+    // страница комнаты закрылась: файл не выбран, плеер выключен
+    engine.handle({ type: "player:enabled", enabled: false });
+    engine.handle({ type: "createRoom", name: "Аня" });
+    socket().receive(serverExamples.roomState);
+    expect(state().room).not.toBeNull();
+    expect(state().health).toBe("ok");
+  });
+
   it.each([
     [
       "смена источника",
