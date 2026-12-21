@@ -31,7 +31,9 @@
  * 7. Режим «только перемотка» для Safari: там каждое изменение playbackRate
  *    вызывает замирание на 0.1–0.3 с (WebKit bug 163433, открыт с 2016).
  * 8. Отказ после неудач. Перемотка не удалась, если первое измерение после
- *    неё снова требует перемотки. После maxFailedSeeks неудач подряд контур
+ *    неё не меньше ошибки, из-за которой перематывали (с запасом
+ *    minSeekGainMs на погрешность замера). Стало ближе, но ещё не порог —
+ *    не неудача: перематываем дальше. После maxFailedSeeks неудач подряд контур
  *    сдаётся и больше не трогает плеер: бесконечные рывки хуже, чем честное
  *    «не удалось синхронизироваться» с кнопкой повтора. Новая команда
  *    комнаты (suspend) начинает счёт заново.
@@ -59,7 +61,10 @@ export interface ControllerConfig {
   thrashWindowMs: number;
   thrashMaxSeeks: number;
   maxSeekMs: number;
+  /** Столько перемоток подряд не помогли — и контур сдаётся. */
   maxFailedSeeks: number;
+  /** Перемотка помогла, если ошибка уменьшилась хотя бы на столько, мс. */
+  minSeekGainMs: number;
 }
 
 export const DEFAULT_CONFIG: ControllerConfig = {
@@ -83,6 +88,7 @@ export const DEFAULT_CONFIG: ControllerConfig = {
   thrashMaxSeeks: 3,
   maxSeekMs: 2000,
   maxFailedSeeks: 3,
+  minSeekGainMs: 50,
 };
 
 export type Decision =
@@ -129,6 +135,8 @@ export class DriftController {
   private rateChanges = 0;
   private recovering = false;
   private failedSeeks = 0;
+  /** Размер ошибки, из-за которой перемотали: с ним сравниваем результат. */
+  private errorBeforeSeek = Infinity;
   /** Контур сдался: плеер больше не трогаем до новой команды комнаты. */
   private gaveUp = false;
 
@@ -247,9 +255,12 @@ export class DriftController {
         0,
         this.cfg.maxSeekLeadMs,
       );
-      // перемотка удалась, если перематывать снова не нужно
       if (abs <= this.seekThresholdMs()) {
+        // догнали: перематывать снова не нужно
         this.recovering = false;
+        this.failedSeeks = 0;
+      } else if (abs <= this.errorBeforeSeek - this.cfg.minSeekGainMs) {
+        // ещё не догнали, но стало ближе: это не неудача, продолжаем
         this.failedSeeks = 0;
       } else if (++this.failedSeeks >= this.cfg.maxFailedSeeks) {
         this.gaveUp = true;
@@ -261,10 +272,12 @@ export class DriftController {
 
     if (this.cfg.seekOnly) {
       this.mode = "idle";
-      return abs > this.seekThresholdMs() ? this.seek(now) : { kind: "none" };
+      return abs > this.seekThresholdMs()
+        ? this.seek(now, abs)
+        : { kind: "none" };
     }
 
-    if (abs > this.seekThresholdMs()) return this.seek(now);
+    if (abs > this.seekThresholdMs()) return this.seek(now, abs);
 
     if (this.mode === "rate") {
       if (abs < this.cfg.exitMs) {
@@ -304,9 +317,10 @@ export class DriftController {
     };
   }
 
-  private seek(now: number): Decision {
+  private seek(now: number, errorMs: number): Decision {
     this.seeks += 1;
     this.recovering = true;
+    this.errorBeforeSeek = errorMs;
     this.lastSeekAt = now;
     this.seekTimes.push(now);
     this.seekTimes = this.seekTimes.filter(

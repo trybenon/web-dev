@@ -188,6 +188,53 @@ describe("DriftController: отказ после неудачных перемо
     expect(c.snapshot(t + 6000).seeks).toBe(3);
   });
 
+  it("перемотка помогла, но до порога не довела — это не неудача", () => {
+    const c = new DriftController();
+    let t = 1000;
+    // каждая перемотка сокращает отставание: сдаваться рано
+    for (const err of [2400, 1800, 1300, 900]) {
+      expect(feed(c, t, err).kind).toBe("seek");
+      expect(c.health).toBe("catching_up");
+      t += 2000;
+    }
+    feed(c, t, 40);
+    expect(c.health).toBe("ok");
+  });
+
+  it("помогшая перемотка прерывает серию неудач", () => {
+    const c = new DriftController();
+    let t = 1000;
+    // 2400 → 2400 → 2400: две неудачи, 1500: помогла, дальше счёт с нуля
+    for (const err of [2400, 2400, 2400, 1500, 1500, 1500]) {
+      expect(feed(c, t, err).kind).toBe("seek");
+      t += 2000;
+    }
+    expect(feed(c, t, 1500)).toEqual({ kind: "none" });
+    expect(c.health).toBe("failed");
+  });
+
+  it("стало хуже или лучше лишь на погрешность замера — неудача", () => {
+    const c = new DriftController();
+    let t = 1000;
+    for (const err of [2000, 2300, 2290]) {
+      expect(feed(c, t, err).kind).toBe("seek");
+      t += 2000;
+    }
+    expect(feed(c, t, 2280)).toEqual({ kind: "none" });
+    expect(c.health).toBe("failed");
+  });
+
+  it("проскочили дальше, чем отставали, — тоже неудача: важен размер ошибки", () => {
+    const c = new DriftController();
+    let t = 1000;
+    for (const err of [900, -1000, 1100]) {
+      expect(feed(c, t, err).kind).toBe("seek");
+      t += 2000;
+    }
+    expect(feed(c, t, -1200)).toEqual({ kind: "none" });
+    expect(c.health).toBe("failed");
+  });
+
   it("удачная перемотка обнуляет счёт неудач", () => {
     const c = new DriftController();
     // неудача 1 в момент 2600 — и сразу вторая перемотка
