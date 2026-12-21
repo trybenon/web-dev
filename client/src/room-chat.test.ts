@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
+import { useMediaConnection } from "./livekit/connection";
 import RoomChat from "./components/RoomChat.vue";
 
 const transport = vi.hoisted(() => ({
@@ -13,14 +14,51 @@ vi.mock("./livekit/chat-transport", () => ({
   listenForChatMessages: transport.listen,
 }));
 
-vi.mock("./livekit/connection", () => ({
-  useMediaConnection: () => ({
+vi.mock("./livekit/connection", async () => {
+  const { reactive } = await import("vue");
+
+  const media = reactive({
     status: "ready",
     room: { localParticipant: { identity: "gleb" } },
-  }),
-}));
+  });
+
+  return { useMediaConnection: () => media };
+});
 
 describe("RoomChat", () => {
+  it("сохраняет черновик и блокирует отправку при переподключении", async () => {
+    transport.send.mockClear();
+    transport.listen.mockReturnValue(() => {});
+
+    const media = useMediaConnection();
+    const chat = mount(RoomChat);
+
+    try {
+      const input = chat.get<HTMLInputElement>("input");
+      const button = chat.get<HTMLButtonElement>('button[type="submit"]');
+
+      await input.setValue("ещё не отправил");
+      expect(button.element.disabled).toBe(false);
+
+      media.status = "reconnecting";
+      await flushPromises();
+
+      expect(button.element.disabled).toBe(true);
+      await chat.get("form").trigger("submit");
+      expect(transport.send).not.toHaveBeenCalled();
+      expect(input.element.value).toBe("ещё не отправил");
+
+      media.status = "ready";
+      await flushPromises();
+
+      expect(button.element.disabled).toBe(false);
+      expect(input.element.value).toBe("ещё не отправил");
+    } finally {
+      chat.unmount();
+      media.status = "ready";
+    }
+  });
+
   it("обрезает сообщение до 2000 символов перед отправкой", async () => {
     transport.send.mockReset();
     transport.send.mockResolvedValue(undefined);
@@ -53,7 +91,7 @@ describe("RoomChat", () => {
       receive({ senderIdentity: "vlad", messageId: "message-2", text });
       await flushPromises();
 
-      expect(chat.get("li").text()).toBe(text);
+      expect(chat.get(".room-chat-message-text").text()).toBe(text);
       expect(chat.find("script").exists()).toBe(false);
     } finally {
       chat.unmount();
@@ -99,7 +137,9 @@ describe("RoomChat", () => {
     transport.listen.mockClear();
     transport.listen.mockReturnValue(() => {});
 
-    const chat = mount(RoomChat);
+    const chat = mount(RoomChat, {
+      props: { peers: [{ peerId: "vlad", name: "Влад" }] },
+    });
     try {
       const receive = transport.listen.mock.calls[0]?.[1];
       const message = {
@@ -113,7 +153,8 @@ describe("RoomChat", () => {
       await flushPromises();
 
       expect(chat.findAll("li")).toHaveLength(1);
-      expect(chat.get("li").text()).toBe("привет");
+      expect(chat.get(".room-chat-message-text").text()).toBe("привет");
+      expect(chat.get("li strong").text()).toBe("Влад:");
     } finally {
       chat.unmount();
     }

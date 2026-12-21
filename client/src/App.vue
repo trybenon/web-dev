@@ -25,12 +25,16 @@ function leaveRoom(): void {
       v-if="!roomStore.room"
       @before-enter="roomView?.unlockPlayer()"
     />
-    <RoomChat v-if="roomStore.room" :key="roomStore.room.roomId" />
     <RoomView
       v-show="roomStore.room !== null"
       ref="roomView"
       :room="roomStore.room"
       @leave="leaveRoom"
+    />
+    <RoomChat
+      v-if="roomStore.room"
+      :key="roomStore.room.roomId"
+      :peers="roomStore.room.peers"
     />
   </main>
 </template>

@@ -8,12 +8,16 @@ import {
   type IncomingChatMessage,
 } from "../livekit/chat-transport";
 
+const props = defineProps<{
+  peers?: readonly { peerId: string; name: string }[];
+}>();
 const media = useMediaConnection();
 const draft = ref("");
 type MessageStatus = "received" | "sending" | "sent" | "failed";
 
 interface ChatEntry extends IncomingChatMessage {
   status: MessageStatus;
+  senderName: string;
 }
 
 const messages = ref<ChatEntry[]>([]);
@@ -41,7 +45,14 @@ function addMessage(
     return;
   }
 
-  messages.value = [...messages.value, { ...message, status }].slice(-500);
+  const senderName =
+    props.peers?.find((peer) => peer.peerId === message.senderIdentity)?.name ??
+    "Участник";
+
+  messages.value = [
+    ...messages.value,
+    { ...message, senderName, status },
+  ].slice(-500);
 }
 
 watch(
@@ -102,7 +113,7 @@ function submit(): void {
 </script>
 
 <template>
-  <section aria-label="Текстовый чат">
+  <section class="room-chat" aria-label="Текстовый чат">
     <h2>Чат</h2>
 
     <p v-if="media.status !== 'ready'" role="status">
@@ -118,7 +129,8 @@ function submit(): void {
         v-for="message in messages"
         :key="`${message.senderIdentity}:${message.messageId}`"
       >
-        {{ message.text }}
+        <strong>{{ message.senderName }}:</strong>{{ " " }}
+        <span class="room-chat-message-text">{{ message.text }}</span>
         <small v-if="message.status === 'sending'"> — Отправляется…</small>
         <small v-else-if="message.status === 'sent'"> — Отправлено</small>
         <template v-else-if="message.status === 'failed'">
@@ -143,3 +155,4 @@ function submit(): void {
     </form>
   </section>
 </template>
+<style scoped src="../styles/components/RoomChat.css"></style>
