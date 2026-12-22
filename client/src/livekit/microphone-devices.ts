@@ -56,7 +56,9 @@ export const useMicrophoneDevices = defineStore("microphoneDevices", () => {
 
       if (media.room !== room) return;
 
-      if (!success) {
+      if (success) {
+        media.preferredMicrophoneId = deviceId;
+      } else {
         error.value = "Не удалось переключить микрофон.";
       }
 

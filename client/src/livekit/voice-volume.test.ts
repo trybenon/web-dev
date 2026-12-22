@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { createPinia, disposePinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
 import { useVoiceStore } from "./voice";
 import { useParticipantVolume } from "./participant-volume";
 import { useMediaConnection } from "./connection";
@@ -13,6 +14,7 @@ vi.mock("./connection", async () => {
     useMediaConnection: defineStore("media", () => ({
       room: shallowRef<unknown>(null),
       status: shallowRef("ready"),
+      preferredMicrophoneId: shallowRef(""),
     })),
   };
 });
@@ -26,6 +28,7 @@ vi.mock("../useRoomStore", async () => {
         you: "you",
         peers: ["you", "anna", "boris"].map((peerId) => ({ peerId })),
       }),
+      connection: shallowRef("online"),
     })),
   };
 });
@@ -84,7 +87,9 @@ const track = (id: string) => ({
 class Peer extends Events {
   identity: string;
   isMicrophoneEnabled = false;
-  setMicrophoneEnabled = vi.fn(async (enabled: boolean) => {
+  setMicrophoneEnabled = vi.fn<
+    (enabled: boolean, options?: unknown) => Promise<void>
+  >(async (enabled) => {
     this.isMicrophoneEnabled = enabled;
   });
   audioTrackPublications = new Map<
@@ -108,7 +113,7 @@ class Room extends Events {
 }
 
 let pinia: ReturnType<typeof createPinia>;
-let media: { room: Room | null; status: string };
+let media: { room: Room | null; status: string; preferredMicrophoneId: string };
 beforeEach(() => {
   pinia = createPinia();
   setActivePinia(pinia);
@@ -209,5 +214,140 @@ describe("микрофон и ошибки доступа", () => {
     await voice.setMicrophoneEnabled(true);
     expect(voice.microphoneError).toBeNull();
     expect(voice.microphoneEnabled).toBe(true);
+  });
+});
+
+describe("звук фильма при первой публикации микрофона", () => {
+  const safari =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_5) AppleWebKit/605.1.15 Version/18.5 Safari/605.1.15";
+
+  function playingMovie(userAgent: string, paused = false) {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+    const room = new Room();
+    media.room = room;
+    const movie = document.createElement("video");
+    Object.defineProperties(movie, {
+      paused: { value: paused },
+      seekable: { value: { length: 1, start: () => 0, end: () => 30 } },
+    });
+    movie.currentTime = 12;
+    useVoiceStore().attachMovieOutput(movie);
+    return { room, movie };
+  }
+
+  it("в Safari один раз перематывает играющий фильм локально при публикации микрофона", () => {
+    const { room, movie } = playingMovie(safari);
+    room.emit("localTrackPublished", { source: "camera" });
+    expect(movie.currentTime).toBe(12);
+    room.emit("localTrackPublished", { source: "microphone" });
+    expect(movie.currentTime).toBeCloseTo(11.9);
+    expect(movie.volume).toBe(1);
+    room.emit("localTrackPublished", { source: "microphone" });
+    expect(movie.currentTime).toBeCloseTo(11.9);
+  });
+
+  it.each([
+    ["поставленный на паузу фильм", safari, true],
+    ["фильм в Chrome", `${safari} Chrome/143.0`, false],
+  ])("не перематывает %s", (_, userAgent, paused) => {
+    const { room, movie } = playingMovie(userAgent, paused);
+    room.emit("localTrackPublished", { source: "microphone" });
+    expect(movie.currentTime).toBe(12);
+  });
+});
+
+describe("восстановление микрофона", () => {
+  async function enable() {
+    media.room = new Room();
+    const voice = useVoiceStore();
+    await voice.setMicrophoneEnabled(true);
+    return voice;
+  }
+
+  async function reconnect(room = new Room()) {
+    media.room = null;
+    media.status = "failed";
+    await nextTick();
+    media.status = "connecting";
+    media.room = room;
+    media.status = "ready";
+    await nextTick();
+    await nextTick();
+    return room;
+  }
+
+  it("восстанавливает включённый микрофон после сбоя с выбранным устройством", async () => {
+    const voice = await enable();
+    media.preferredMicrophoneId = "headset";
+    const room = await reconnect();
+    expect(
+      room.localParticipant.setMicrophoneEnabled,
+    ).toHaveBeenCalledExactlyOnceWith(
+      true,
+      expect.objectContaining({ deviceId: { exact: "headset" } }),
+    );
+    expect(voice.microphoneEnabled).toBe(true);
+    expect(voice.microphoneRestored).toBe(true);
+  });
+
+  it("восстанавливает микрофон после долгого обрыва с новым участником той же комнаты", async () => {
+    const voice = await enable();
+    const app = useRoomStore() as unknown as {
+      connection: string;
+      room: { roomId: string; you: string };
+    };
+    app.connection = "reconnecting";
+    media.status = "connecting";
+    app.room = { ...app.room, you: "new-peer" };
+    media.room = new Room();
+    media.status = "ready";
+    await nextTick();
+    expect(voice.microphoneEnabled).toBe(false);
+    app.connection = "online";
+    await nextTick();
+    await nextTick();
+    expect(voice.microphoneRestored).toBe(true);
+  });
+
+  it.each(["leave", "room-change", "muted", "no-outage"])(
+    "оставляет микрофон выключенным при %s",
+    async (reason) => {
+      const voice = await enable();
+      const app = useRoomStore() as unknown as {
+        room: { roomId: string } | null;
+      };
+      if (reason === "muted") await voice.setMicrophoneEnabled(false);
+      if (reason === "leave") {
+        media.status = "off";
+        const previous = app.room;
+        app.room = null;
+        await nextTick();
+        app.room = previous;
+      }
+      if (reason === "room-change")
+        app.room = { ...app.room, roomId: "another" };
+      const room =
+        reason === "no-outage" ? (media.room = new Room()) : await reconnect();
+      await nextTick();
+      expect(room.localParticipant.setMicrophoneEnabled).not.toHaveBeenCalled();
+      expect(voice.microphoneEnabled).toBe(false);
+      expect(voice.microphoneRestored).toBe(false);
+    },
+  );
+
+  it("объясняет, что выбранное устройство пропало, и оставляет микрофон выключенным", async () => {
+    const voice = await enable();
+    media.preferredMicrophoneId = "headset";
+    const room = new Room();
+    room.localParticipant.setMicrophoneEnabled.mockRejectedValueOnce(
+      new DOMException("Device missing", "OverconstrainedError"),
+    );
+    await reconnect(room);
+    expect(voice.microphoneEnabled).toBe(false);
+    expect(voice.microphoneRestored).toBe(false);
+    expect(voice.microphoneError).toContain(
+      "Связь восстановлена, микрофон выключен",
+    );
+    expect(voice.microphoneError).toContain("Выбранный микрофон недоступен");
   });
 });

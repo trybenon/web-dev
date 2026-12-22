@@ -56,6 +56,22 @@ function changeOutput(event: Event): void {
       >
         <option value="" disabled>Выберите микрофон</option>
         <option
+          v-if="
+            microphones.selectedId &&
+            !microphones.microphones.some(
+              (device) => device.deviceId === microphones.selectedId,
+            )
+          "
+          :value="microphones.selectedId"
+          disabled
+        >
+          {{
+            microphones.microphones.length
+              ? "Выбранный микрофон недоступен"
+              : "Выбранный микрофон"
+          }}
+        </option>
+        <option
           v-for="(device, index) in microphones.microphones"
           :key="device.deviceId"
           :value="device.deviceId"

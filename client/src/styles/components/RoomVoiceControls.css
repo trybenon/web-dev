@@ -40,3 +40,21 @@
 .room-voice-microphone img {
   display: block;
 }
+
+.room-voice-notice.el-alert {
+  --el-alert-padding: 6px 15px;
+  --room-voice-notice-border: var(--el-color-success-light-8);
+
+  position: fixed;
+  z-index: 2100;
+  inset-block-start: 16px;
+  inset-inline-start: 50%;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  border: 1px solid var(--room-voice-notice-border);
+  transform: translateX(-50%);
+}
+
+.room-voice-notice.room-voice-notice-error {
+  --room-voice-notice-border: var(--el-color-error-light-8);
+}

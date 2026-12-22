@@ -2,22 +2,27 @@ import { defineStore } from "pinia";
 import { ref, watch } from "vue";
 import { useMediaConnection } from "./connection";
 import type {
+  LocalTrackPublication,
   RemoteTrack,
   RemoteTrackPublication,
   RemoteParticipant,
+  Room,
 } from "livekit-client";
 import { createVoiceMixer } from "../audio/mixer";
 import { useAudioOutput } from "../audio/output";
 import { useParticipantVolume } from "./participant-volume";
+import { useRoomStore } from "../useRoomStore";
 
 export const useVoiceStore = defineStore("voice", () => {
   const media = useMediaConnection();
+  const roomStore = useRoomStore();
   const output = useAudioOutput();
   const participantVolume = useParticipantVolume();
 
   const microphoneEnabled = ref(false);
   const microphonePending = ref(false);
   const microphoneError = ref<string | null>(null);
+  const microphoneRestored = ref(false);
   const soundEnabled = ref(false);
   const soundPending = ref(false);
   const soundError = ref<string | null>(null);
@@ -38,6 +43,30 @@ export const useVoiceStore = defineStore("voice", () => {
   }
 
   let audioContext: AudioContext | null = null;
+  let microphoneIntentRoom: Room | null = null;
+  let interrupted = false;
+
+  function clearMicrophoneIntent(): void {
+    microphoneIntentRoom = null;
+    interrupted = false;
+    microphoneRestored.value = false;
+  }
+
+  watch(() => roomStore.room?.roomId, clearMicrophoneIntent, { flush: "sync" });
+  watch(
+    [() => media.status, () => roomStore.connection],
+    ([status, connection]) => {
+      if (status === "off") clearMicrophoneIntent();
+      else if (
+        status === "failed" ||
+        status === "reconnecting" ||
+        connection === "reconnecting"
+      ) {
+        interrupted = true;
+      }
+    },
+    { flush: "sync" },
+  );
 
   watch(
     () => media.room,
@@ -45,6 +74,7 @@ export const useVoiceStore = defineStore("voice", () => {
       microphoneEnabled.value = false;
       microphonePending.value = false;
       microphoneError.value = null;
+      microphoneRestored.value = false;
 
       if (!room) return;
 
@@ -145,8 +175,16 @@ export const useVoiceStore = defineStore("voice", () => {
 
       room.on("trackSubscribed", addTrack);
       room.on("trackUnsubscribed", removeTrack);
-      const refreshOutputDevices = () => void output.refresh();
-      room.on("localTrackPublished", refreshOutputDevices);
+      let microphonePublished = false;
+      function handleLocalTrackPublished(
+        publication: LocalTrackPublication,
+      ): void {
+        void output.refresh();
+        if (publication.source !== "microphone" || microphonePublished) return;
+        microphonePublished = true;
+        output.recoverMovieAudioAfterMicStart();
+      }
+      room.on("localTrackPublished", handleLocalTrackPublished);
 
       for (const participant of room.remoteParticipants.values()) {
         for (const publication of participant.audioTrackPublications.values()) {
@@ -161,7 +199,7 @@ export const useVoiceStore = defineStore("voice", () => {
       onCleanup(() => {
         room.off("trackSubscribed", addTrack);
         room.off("trackUnsubscribed", removeTrack);
-        room.off("localTrackPublished", refreshOutputDevices);
+        room.off("localTrackPublished", handleLocalTrackPublished);
 
         context.removeEventListener("statechange", syncSoundState);
         stopPlaybackWatch();
@@ -209,26 +247,33 @@ export const useVoiceStore = defineStore("voice", () => {
     }
   }
 
-  async function setMicrophoneEnabled(enabled: boolean): Promise<void> {
-    if (microphonePending.value) return;
+  async function setMicrophoneEnabled(
+    enabled: boolean,
+    recovering = false,
+  ): Promise<boolean> {
+    if (microphonePending.value) return false;
 
     const room = media.room;
 
     if (!room || media.status !== "ready") {
       microphoneError.value = "Сначала подключитесь к голосовой связи.";
-      return;
+      return false;
     }
 
+    if (!enabled) clearMicrophoneIntent();
+    microphoneRestored.value = false;
     microphonePending.value = true;
     microphoneError.value = null;
 
     try {
+      const preferredId = recovering ? media.preferredMicrophoneId : "";
       const publication = await room.localParticipant.setMicrophoneEnabled(
         enabled,
         {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
+          ...(preferredId ? { deviceId: { exact: preferredId } } : {}),
         },
       );
 
@@ -236,12 +281,19 @@ export const useVoiceStore = defineStore("voice", () => {
         if (publication?.track) {
           await room.localParticipant.unpublishTrack(publication.track);
         }
-        return;
+        return false;
       }
 
       microphoneEnabled.value = room.localParticipant.isMicrophoneEnabled;
+      if (microphoneEnabled.value !== enabled) {
+        microphoneError.value =
+          "Не удалось изменить состояние микрофона. Попробуйте ещё раз.";
+        return false;
+      }
+      if (enabled) microphoneIntentRoom = room;
+      return true;
     } catch (error) {
-      if (media.room !== room) return;
+      if (media.room !== room) return false;
 
       const name =
         error instanceof Error || error instanceof DOMException
@@ -250,6 +302,12 @@ export const useVoiceStore = defineStore("voice", () => {
 
       if (name === "NotAllowedError") {
         microphoneError.value = "Разрешите доступ к микрофону в браузере.";
+      } else if (
+        name === "OverconstrainedError" ||
+        (name === "NotFoundError" && media.preferredMicrophoneId)
+      ) {
+        microphoneError.value =
+          "Выбранный микрофон недоступен. Выберите другой в настройках.";
       } else if (name === "NotFoundError") {
         microphoneError.value = "Микрофон не найден.";
       } else if (name === "NotReadableError") {
@@ -259,6 +317,7 @@ export const useVoiceStore = defineStore("voice", () => {
         microphoneError.value =
           "Не удалось изменить состояние микрофона. Попробуйте ещё раз.";
       }
+      return false;
     } finally {
       if (media.room === room) {
         microphonePending.value = false;
@@ -266,10 +325,36 @@ export const useVoiceStore = defineStore("voice", () => {
     }
   }
 
+  watch(
+    [() => media.status, () => media.room, () => roomStore.connection],
+    async ([status, room, connection]) => {
+      if (
+        !room ||
+        status !== "ready" ||
+        connection !== "online" ||
+        !interrupted
+      )
+        return;
+      interrupted = false;
+      // SDK сам возвращает публикацию при коротком обрыве. Здесь нужна только
+      // новая Room после сбоя, пока пользователь остаётся в той же комнате.
+      if (!microphoneIntentRoom || room === microphoneIntentRoom) return;
+      const restored = await setMicrophoneEnabled(true, true);
+      if (media.room !== room || !roomStore.room) return;
+      if (restored) microphoneRestored.value = true;
+      else if (microphoneError.value) {
+        microphoneIntentRoom = null;
+        microphoneError.value = `Связь восстановлена, микрофон выключен. ${microphoneError.value}`;
+      }
+    },
+    { flush: "post" },
+  );
+
   return {
     microphoneEnabled,
     microphonePending,
     microphoneError,
+    microphoneRestored,
     setMicrophoneEnabled,
     soundEnabled,
     soundPending,

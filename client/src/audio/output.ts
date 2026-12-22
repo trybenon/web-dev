@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import { isWebKitOnly } from "../sync/controller";
 
 // AudioContext.setSinkId пока отсутствует в стандартных DOM-типах TypeScript.
 type OutputContext = AudioContext & {
@@ -144,6 +145,38 @@ export function useAudioOutput() {
     if (outputElement === element) playbackReady.value = true;
   }
 
+  function recoverMovieAudioAfterMicStart(): void {
+    const movie = movieElement;
+    const { userAgent, maxTouchPoints } = navigator;
+    if (
+      !movie ||
+      !userAgent.includes("Macintosh") ||
+      !isWebKitOnly(userAgent) ||
+      maxTouchPoints > 1 ||
+      movie.paused ||
+      movie.ended ||
+      movie.seeking ||
+      movie.muted ||
+      movie.volume === 0
+    )
+      return;
+
+    // В Safari первая активация микрофона может оставить играющее видео
+    // без звука. Короткая локальная перемотка переинициализирует вывод.
+    const position = movie.currentTime;
+    const ranges = movie.seekable;
+    for (let i = 0; i < ranges.length; i++) {
+      const start = ranges.start(i);
+      const end = ranges.end(i);
+      if (position < start || position >= end) continue;
+      const offset = 0.1;
+      const target =
+        position - start >= offset ? position - offset : position + offset;
+      if (target < end) movie.currentTime = target;
+      return;
+    }
+  }
+
   function attach(next: AudioContext): () => void {
     const preferredId = selectedId.value;
     context = next;
@@ -236,6 +269,7 @@ export function useAudioOutput() {
     attachMediaElement,
     resume,
     refresh,
+    recoverMovieAudioAfterMicStart,
     selectDevice,
   };
 }
