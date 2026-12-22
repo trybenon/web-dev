@@ -13,7 +13,7 @@ test("compares local copies, changes the shared source explicitly and stops at t
   await page.getByRole("textbox", { name: "Имя", exact: true }).fill("Первый");
   await page.getByRole("button", { name: "Создать комнату" }).click();
   await page.locator('input[type="file"]').setInputFiles(red);
-  const firstStatus = page.locator('.room-view-source [role="status"]');
+  const firstStatus = page.locator(".room-view-source-match-status");
   await expect(firstStatus).toHaveText("Файл совпал");
   const noticeBounds = await page
     .locator(".room-player .room-view-source")
@@ -42,7 +42,7 @@ test("compares local copies, changes the shared source explicitly and stops at t
     "red.webm",
   );
   await second.locator('input[type="file"]').setInputFiles(blue);
-  const secondStatus = second.locator('.room-view-source [role="status"]');
+  const secondStatus = second.locator(".room-view-source-match-status");
   const confirmation = second.getByRole("group", {
     name: "Сделать общим для комнаты?",
   });
@@ -186,7 +186,7 @@ async function pairWithDifferentDurations(
   await page.getByRole("textbox", { name: "Имя", exact: true }).fill("Общий");
   await page.getByRole("button", { name: "Создать комнату" }).click();
   await page.locator('input[type="file"]').setInputFiles(common);
-  await expect(page.locator('.room-view-source [role="status"]')).toHaveText(
+  await expect(page.locator(".room-view-source-match-status")).toHaveText(
     "Файл совпал",
   );
   await page.getByRole("button", { name: "Скопировать ссылку" }).click();
