@@ -8,6 +8,7 @@ import {
   DisconnectReason,
   Room,
   RoomEvent,
+  type RoomOptions,
 } from "livekit-client";
 import { SyncRequestError, type MediaCredentials } from "../sync";
 import { useRoomStore } from "../useRoomStore";
@@ -26,7 +27,9 @@ vi.mock("livekit-client", async (importOriginal) => {
       this.refusal ? Promise.reject(this.refusal) : Promise.resolve(),
     );
     disconnect = vi.fn(() => Promise.resolve());
-    constructor() {
+    readonly options: RoomOptions | undefined;
+    constructor(options?: RoomOptions) {
+      this.options = options;
       FakeRoom.created.push(this);
     }
     on(event: string, handler: (...args: unknown[]) => void) {
@@ -58,6 +61,7 @@ vi.mock("../useRoomStore", async () => {
 });
 
 interface FakeRoom {
+  options?: RoomOptions;
   connect: ReturnType<typeof vi.fn>;
   disconnect: ReturnType<typeof vi.fn>;
   emit(event: string, ...args: unknown[]): void;
@@ -120,6 +124,7 @@ describe("useMediaConnection", () => {
     expect(rooms()[0].connect).toHaveBeenCalledWith("wss://lk.example", "jwt");
     expect(media.status).toBe("ready");
     expect(media.room).toBe(rooms()[0]);
+    expect(rooms()[0].options?.publishDefaults?.stopMicTrackOnMute).toBe(true);
   });
 
   it("выход: отключается и забывает комнату", async () => {
@@ -150,6 +155,7 @@ describe("useMediaConnection", () => {
   it("LiveKit отключил сам — ошибка, «Повторить» подключает заново", async () => {
     const media = useMediaConnection();
     await enterRoom();
+    media.preferredMicrophoneId = "headset";
     rooms()[0].emit(RoomEvent.Disconnected, DisconnectReason.SERVER_SHUTDOWN);
     expect(media.status).toBe("failed");
     expect(media.error?.code).toBe("media_unavailable");
@@ -158,7 +164,11 @@ describe("useMediaConnection", () => {
     await media.connect();
     await settle();
     expect(rooms()).toHaveLength(2);
+    expect(requestMediaToken).toHaveBeenCalledTimes(2);
     expect(media.status).toBe("ready");
+    expect(rooms()[1].options?.audioCaptureDefaults?.deviceId).toEqual({
+      exact: "headset",
+    });
   });
 
   it("сервер не дал пропуск — ошибка с его кодом, в LiveKit не ходим", async () => {

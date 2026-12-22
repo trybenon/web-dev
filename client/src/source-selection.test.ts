@@ -190,9 +190,9 @@ describe("file selection and source comparison", () => {
         app.get('button[aria-label="Играть"]').attributes("disabled"),
       ).toBeUndefined();
       await app.get('button[aria-label="Настройки"]').trigger("click");
-      expect(app.get(".participant-list-mismatch").text()).toContain(
-        "Другой файл",
-      );
+      expect(
+        app.get(".participant-list-mismatch").attributes("aria-label"),
+      ).toBe("Другой файл");
     },
   );
 
@@ -381,7 +381,9 @@ it("invalidates a previous positive check when the file is removed", async () =>
   await vi.advanceTimersByTimeAsync(3);
   expect(client.getState().source.checks).toEqual([]);
   await app.get('button[aria-label="Настройки"]').trigger("click");
-  expect(app.get(".participant-list-source").text()).toBe("Ещё не сверял");
+  expect(app.get(".participant-list-source").attributes("aria-label")).toBe(
+    "Ещё не сверял",
+  );
 });
 it("returns to selection when mismatch consent is declined", async () => {
   await enterRoom();

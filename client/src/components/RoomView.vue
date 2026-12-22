@@ -18,6 +18,8 @@ import generatedDemoFingerprint from "../media/demo-fingerprint.json";
 import { compareFingerprints, fingerprintFile } from "../media/fingerprint";
 import { useRoomStore } from "../useRoomStore";
 
+import RoomVoiceControls from "./RoomVoiceControls.vue";
+
 import RoomPlayer from "./RoomPlayer.vue";
 import RoomVideoSelection from "./RoomVideoSelection.vue";
 import RoomSettings from "./RoomSettings.vue";
@@ -581,6 +583,9 @@ onBeforeUnmount(() => {
               <img :src="inviteIcon" alt="" />
             </el-button>
           </el-tooltip>
+        </div>
+        <div class="room-view-toolbar-centre">
+          <RoomVoiceControls v-if="room" />
         </div>
         <div class="room-view-toolbar-right">
           <el-tooltip

@@ -11,6 +11,8 @@ import { ElMessage } from "element-plus";
 import { captureException } from "@sentry/vue";
 import { positionAt, type PlayerBridge } from "../sync";
 import { useRoomStore } from "../useRoomStore";
+import { useMovieOutput } from "../audio/useMovieOutput";
+import { useDuckedMovieVolume } from "../audio/ducking";
 import playIcon from "../assets/room/playIcon.svg";
 import pauseIcon from "../assets/room/pauseIcon.svg";
 import rewindLeftIcon from "../assets/room/rewindLeftIcon.svg";
@@ -42,6 +44,8 @@ const seekBlocked = computed(
   () => controlBlocked.value || durationSeconds.value <= 0,
 );
 const video = useTemplateRef<HTMLVideoElement>("video");
+useMovieOutput(video);
+useDuckedMovieVolume(video, () => props.volume);
 const mediaLoadFailed = ref(false);
 const videoScreen = useTemplateRef<HTMLDivElement>("videoScreen");
 const isFullScreen = ref(false);
@@ -475,14 +479,6 @@ onBeforeUnmount(() => {
   window.removeEventListener("pointerup", releaseSeekFocus);
   window.removeEventListener("pointercancel", releaseSeekFocus);
 });
-
-watch(
-  [video, () => props.volume],
-  ([element, volume]) => {
-    if (element) element.volume = volume / 100;
-  },
-  { immediate: true },
-);
 
 watch(
   () => props.src,
