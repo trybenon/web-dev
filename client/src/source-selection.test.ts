@@ -11,6 +11,8 @@ import {
 } from "@watch-together/shared";
 import App from "./App.vue";
 import RoomPlayer from "./components/RoomPlayer.vue";
+import { fixAudio } from "./media/audio-fix";
+import { checkFile } from "./media/check-file";
 import { fingerprintFile } from "./media/fingerprint";
 import demoFingerprint from "./media/demo-fingerprint.json";
 import {
@@ -25,6 +27,10 @@ vi.mock("./media/check-file", () => ({
     prediction: { status: "unknown" },
     probe: "browser-does-not-report",
   }),
+}));
+vi.mock("./media/audio-fix", async (original) => ({
+  ...(await original<typeof import("./media/audio-fix")>()),
+  fixAudio: vi.fn(),
 }));
 vi.mock("./media/fingerprint", async (original) => ({
   ...(await original<typeof import("./media/fingerprint")>()),
@@ -112,7 +118,70 @@ async function setSharedSource(
   client.proposeSource({ ...sharedOffer, durationMs });
   await vi.advanceTimersByTimeAsync(latencyMs);
 }
+describe("исправление звука", () => {
+  const silentFilm: Awaited<ReturnType<typeof checkFile>> = {
+    info: {
+      container: "mkv",
+      mime: "video/x-matroska",
+      videoCodecString: "avc1.640028",
+      audio: [
+        {
+          number: 1,
+          codec: "ac3",
+          codecString: "ac-3",
+          language: "rus",
+          channels: 6,
+          isDefault: true,
+          name: null,
+        },
+      ],
+    },
+    prediction: { status: "silent", reason: "unsupported-audio" },
+    probe: "no-audio-signal",
+  };
+  const remove = vi.fn(async () => {});
 
+  async function fixSound(): Promise<File> {
+    vi.mocked(checkFile).mockResolvedValueOnce(silentFilm);
+    vi.mocked(fixAudio).mockResolvedValue({
+      file: new File(["копия"], "copy.mp4"),
+      remove,
+    });
+    await enterRoom();
+    const film = await chooseFile("film.mkv");
+    await app.get(".audio-fix button").trigger("click");
+    await vi.advanceTimersByTimeAsync(latencyMs);
+    return film;
+  }
+
+  it("копия заменяет только адрес видео: для комнаты файл прежний", async () => {
+    const propose = vi.spyOn(client, "proposeSource");
+    const report = vi.spyOn(client, "reportSourceMatch");
+    const film = await fixSound();
+
+    expect(vi.mocked(fixAudio).mock.lastCall?.[0]).toBe(film);
+    expect(app.get("video").attributes("src")).toBe("blob:selection-2");
+    expect(app.find(".audio-fix").exists()).toBe(false);
+
+    // у копии длительность чуть другая — комнате об этом знать незачем
+    report.mockClear();
+    await metadata(59.98);
+    expect(fingerprintFile).toHaveBeenCalledOnce();
+    expect(propose).toHaveBeenCalledOnce();
+    expect(report).not.toHaveBeenCalled();
+    expect(app.get(".room-view-source-name").text()).toBe(
+      "Смотрим film.mkv · 60 с",
+    );
+  });
+
+  it("вышли из комнаты — копия удаляется", async () => {
+    await fixSound();
+    remove.mockClear();
+    client.leaveRoom();
+    await vi.advanceTimersByTimeAsync(latencyMs);
+    expect(remove).toHaveBeenCalledOnce();
+  });
+});
 describe("file selection and source comparison", () => {
   it("publishes the first file after metadata is ready and reports its match", async () => {
     await enterRoom();

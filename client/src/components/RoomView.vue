@@ -30,6 +30,11 @@ import exitIcon from "../assets/room/exitIcon.svg";
 import exitIconRed from "../assets/room/exitIconRed.svg";
 import changeVideoIcon from "../assets/room/changeFileIcon.svg";
 
+import AudioFixPanel from "./AudioFixPanel.vue";
+import { fixableTracks } from "../media/audio-fix";
+import { useAudioFix } from "../media/useAudioFix";
+import type { AudioTrackInfo } from "../media/verdict";
+
 import { checkFile } from "../media/check-file";
 import { fileCheckMessage } from "../media/file-check-message";
 
@@ -51,9 +56,14 @@ const selectedVideo = ref<SelectedVideo | null>(null);
 const audioCheckMessage = ref<ReturnType<typeof fileCheckMessage> | null>(null);
 const isAudioChecking = ref(false);
 
+const audioFix = useAudioFix();
+/** Дорожки, которые предлагаем исправить; «Оставить как есть» очищает список. */
+const tracksToFix = shallowRef<AudioTrackInfo[]>([]);
+
 watch(selectedVideo, async (selection, _, onCleanup) => {
   audioCheckMessage.value = null;
   isAudioChecking.value = false;
+  tracksToFix.value = [];
 
   if (selection?.kind !== "local") return;
 
@@ -68,6 +78,11 @@ watch(selectedVideo, async (selection, _, onCleanup) => {
     const result = await checkFile(selection.file);
     if (!cancelled) {
       audioCheckMessage.value = fileCheckMessage(
+        result.prediction,
+        result.probe,
+      );
+      tracksToFix.value = fixableTracks(
+        result.info,
         result.prediction,
         result.probe,
       );
@@ -99,12 +114,28 @@ const sharedQuestionRev = ref<number | null>(null);
 
 const videoUrl = computed(() => {
   if (selectedVideo.value?.kind === "demo") return demoUrl;
-  return selectedVideo.value?.url;
+  return audioFix.url.value ?? selectedVideo.value?.url;
 });
+
+watch(
+  () => audioFix.state.value.status,
+  (status) => {
+    if (status !== "done") return;
+    tracksToFix.value = [];
+    audioCheckMessage.value = null;
+    ElMessage.success("Звук исправлен");
+  },
+);
+
+function startAudioFix(trackNumber: number): void {
+  if (selectedVideo.value?.kind !== "local") return;
+  void audioFix.start(selectedVideo.value.file, trackNumber);
+}
 
 function setSelectedVideo(next: SelectedVideo | null): void {
   const previous = selectedVideo.value;
   selectedVideo.value = next;
+  audioFix.reset();
 
   if (previous?.kind === "local") {
     URL.revokeObjectURL(previous.url);
@@ -178,6 +209,8 @@ watch(
 function handleDurationChange(src: string, durationMs: number | null): void {
   if (!videoUrl.value || src !== new URL(videoUrl.value, document.baseURI).href)
     return;
+  // длительность копии отличается на миллисекунды: оставляем от исходника
+  if (audioFix.url.value && metadataReady.value) return;
   localDurationMs.value = durationMs;
   metadataReady.value = true;
 }
@@ -492,7 +525,7 @@ onBeforeUnmount(() => {
                 (sourceDescription ||
                   visibleSourceNotice ||
                   isAudioChecking ||
-                  audioCheckMessage)
+                  tracksToFix.length)
               "
               class="room-view-source"
             >
@@ -533,6 +566,17 @@ onBeforeUnmount(() => {
                 {{ sourceDescription }}
               </p>
               <p v-if="isAudioChecking" role="status">Проверяем звук…</p>
+              <AudioFixPanel
+                v-else-if="
+                  tracksToFix.length && selectedVideo?.kind === 'local'
+                "
+                :tracks="tracksToFix"
+                :state="audioFix.state.value"
+                :size-bytes="selectedVideo.file.size"
+                @start="startAudioFix"
+                @cancel="audioFix.cancel()"
+                @dismiss="tracksToFix = []"
+              />
               <p v-else-if="audioCheckMessage" role="status">
                 {{ audioCheckMessage.text }}
               </p>
