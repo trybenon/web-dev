@@ -1,3 +1,10 @@
+.room-voice-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
 .room-voice-microphone-trigger {
   display: inline-flex;
 }

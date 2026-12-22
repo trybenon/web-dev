@@ -84,6 +84,9 @@ const track = (id: string) => ({
 class Peer extends Events {
   identity: string;
   isMicrophoneEnabled = false;
+  setMicrophoneEnabled = vi.fn(async (enabled: boolean) => {
+    this.isMicrophoneEnabled = enabled;
+  });
   audioTrackPublications = new Map<
     string,
     { track: ReturnType<typeof track> }
@@ -169,5 +172,42 @@ describe("связь регулятора участника с живым ми�
     expect(room.handlers.get("trackSubscribed")?.size).toBe(0);
     expect(Context.created[0].close).toHaveBeenCalledOnce();
     expect(document.querySelectorAll("audio")).toHaveLength(0);
+  });
+});
+
+describe("микрофон и ошибки доступа", () => {
+  it("при входе выключен и публикуется только по нажатию", async () => {
+    const room = new Room();
+    media.room = room;
+    const voice = useVoiceStore();
+    expect(voice.microphoneEnabled).toBe(false);
+    expect(room.localParticipant.setMicrophoneEnabled).not.toHaveBeenCalled();
+    await voice.setMicrophoneEnabled(true);
+    expect(voice.microphoneEnabled).toBe(true);
+    await voice.setMicrophoneEnabled(false);
+    expect(voice.microphoneEnabled).toBe(false);
+  });
+
+  it.each([
+    ["NotAllowedError", "Разрешите доступ к микрофону"],
+    ["NotFoundError", "Микрофон не найден"],
+    ["NotReadableError", "Возможно, он занят"],
+  ])("объясняет %s, сохраняя входящие голоса", async (name, message) => {
+    const room = new Room();
+    media.room = room;
+    const voice = useVoiceStore();
+    room.localParticipant.setMicrophoneEnabled.mockRejectedValueOnce(
+      new DOMException("Device failed", name),
+    );
+    await voice.setMicrophoneEnabled(true);
+    expect(voice.microphoneError).toContain(message);
+    expect(voice.microphoneEnabled).toBe(false);
+    expect(voice.microphonePending).toBe(false);
+    expect(media.status).toBe("ready");
+    expect(voice.soundEnabled).toBe(true);
+    expect(document.querySelectorAll("audio")).toHaveLength(2);
+    await voice.setMicrophoneEnabled(true);
+    expect(voice.microphoneError).toBeNull();
+    expect(voice.microphoneEnabled).toBe(true);
   });
 });

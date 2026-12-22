@@ -5,6 +5,7 @@ import { useVoiceStore } from "../livekit/voice";
 import { useMicrophoneDevices } from "../livekit/microphone-devices";
 import microIcon from "../assets/room/microIcon.svg";
 import microMuteIcon from "../assets/room/microMuteIcon.svg";
+import VoiceConnectionStatus from "./VoiceConnectionStatus.vue";
 
 const devices = useMicrophoneDevices();
 
@@ -50,8 +51,10 @@ const microphoneAction = computed(() =>
       </span>
     </el-tooltip>
 
+    <VoiceConnectionStatus />
+
     <button
-      v-if="!voice.soundEnabled"
+      v-if="media.status === 'ready' && !voice.soundEnabled"
       type="button"
       :disabled="media.status !== 'ready' || voice.soundPending"
       @click="voice.enableSound()"

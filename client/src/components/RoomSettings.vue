@@ -4,8 +4,10 @@ import ParticipantList from "./ParticipantList.vue";
 import AudioDeviceSettings from "./AudioDeviceSettings.vue";
 import VolumeControl from "./VolumeControl.vue";
 import { useVoiceStore } from "../livekit/voice";
+import { useMovieDucking } from "../audio/ducking";
 
 const voice = useVoiceStore();
+const ducking = useMovieDucking();
 
 function updateVoicesVolume(value: number | number[]): void {
   if (typeof value === "number") {
@@ -74,6 +76,14 @@ function commitVolume(value: number | number[]): void {
         @toggle="voice.toggleVoicesVolume()"
       />
     </div>
+    <label class="room-settings-ducking">
+      <span>Приглушать фильм при разговоре</span>
+      <el-switch
+        v-model="ducking.enabled"
+        class="room-settings-ducking-switch"
+        aria-label="Приглушать фильм при разговоре"
+      />
+    </label>
   </aside>
 </template>
 

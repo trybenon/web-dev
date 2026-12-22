@@ -38,3 +38,30 @@
 .room-settings-voices {
   margin-block-start: 8px;
 }
+
+.room-settings-ducking {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-start: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--border);
+  color: var(--text-h);
+  font-size: 13px;
+}
+
+.room-settings-ducking-switch {
+  --el-switch-off-color: transparent;
+  --el-switch-on-color: var(--accent);
+  --el-switch-border-color: var(--accent);
+
+  /* Element Plus использует эту переменную для цвета кружка. */
+  --el-color-white: var(--accent);
+
+  flex-shrink: 0;
+}
+
+.room-settings-ducking-switch.is-checked {
+  --el-color-white: var(--surface);
+}

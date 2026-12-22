@@ -158,6 +158,7 @@ describe("useMediaConnection", () => {
     await media.connect();
     await settle();
     expect(rooms()).toHaveLength(2);
+    expect(requestMediaToken).toHaveBeenCalledTimes(2);
     expect(media.status).toBe("ready");
   });
 

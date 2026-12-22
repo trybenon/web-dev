@@ -243,7 +243,10 @@ export const useVoiceStore = defineStore("voice", () => {
     } catch (error) {
       if (media.room !== room) return;
 
-      const name = error instanceof Error ? error.name : "";
+      const name =
+        error instanceof Error || error instanceof DOMException
+          ? error.name
+          : "";
 
       if (name === "NotAllowedError") {
         microphoneError.value = "Разрешите доступ к микрофону в браузере.";
