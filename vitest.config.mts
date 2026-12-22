@@ -38,6 +38,7 @@ export default defineConfig({
         // служебная страница и оболочка воркера проверяются e2e-тестом
         "client/src/dev/**",
         "client/src/sync/sync.worker.ts",
+        "client/src/media/audio-fix.worker.ts",
         "server/src/index.ts",
         "shared/src/index.ts",
       ],
