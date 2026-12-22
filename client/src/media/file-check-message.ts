@@ -2,6 +2,21 @@ import type { PlaybackProbe } from "./probe-playback";
 import type { Verdict } from "./verdict";
 
 export function fileCheckMessage(prediction: Verdict, probe: PlaybackProbe) {
+  // живая проба важнее прогноза: прогноз не знает, например, контейнер MOV
+  if (probe === "audio-detected") {
+    return {
+      text: "Видео воспроизводится со звуком.",
+      canOfferAudioFix: false,
+    };
+  }
+
+  if (probe === "no-picture") {
+    return {
+      text: "Браузер не показывает картинку этого видео.",
+      canOfferAudioFix: false,
+    };
+  }
+
   if (prediction.status === "unsupported") {
     return {
       text: "По прогнозу браузер не поддерживает видео в этом файле.",
@@ -9,16 +24,16 @@ export function fileCheckMessage(prediction: Verdict, probe: PlaybackProbe) {
     };
   }
 
-  if (prediction.status === "unknown") {
+  if (probe === "playback-failed") {
     return {
-      text: "Не удалось проверить совместимость файла.",
+      text: "Браузер не смог воспроизвести файл: он повреждён или такой формат не поддерживается.",
       canOfferAudioFix: false,
     };
   }
 
-  if (probe === "audio-detected") {
+  if (prediction.status === "unknown") {
     return {
-      text: "Видео воспроизводится со звуком.",
+      text: "Не удалось проверить совместимость файла.",
       canOfferAudioFix: false,
     };
   }
@@ -32,13 +47,22 @@ export function fileCheckMessage(prediction: Verdict, probe: PlaybackProbe) {
         };
   }
 
-  return probe === "no-audio-signal"
-    ? {
-        text: "Не удалось подтвердить, что звук воспроизводится.",
-        canOfferAudioFix: false,
-      }
-    : {
-        text: "По прогнозу видео должно воспроизводиться со звуком.",
-        canOfferAudioFix: false,
-      };
+  if (probe === "no-audio-signal") {
+    return {
+      text: "Не удалось подтвердить, что звук воспроизводится.",
+      canOfferAudioFix: false,
+    };
+  }
+
+  if (probe === "inconclusive") {
+    return {
+      text: "Не удалось проверить воспроизведение. По прогнозу звук должен быть.",
+      canOfferAudioFix: false,
+    };
+  }
+
+  return {
+    text: "По прогнозу видео должно воспроизводиться со звуком.",
+    canOfferAudioFix: false,
+  };
 }
