@@ -20,6 +20,9 @@ export default defineConfig(({ mode }) => ({
       },
     }),
   },
+  // эти пакеты грузятся лениво, уже в комнате. Без списка dev-сервер находит
+  // их при первом обращении и перезагружает страницу — из комнаты выкидывает
+  optimizeDeps: { include: ["mediabunny", "@mediabunny/ac3"] },
   resolve: {
     alias: {
       "@watch-together/shared": fileURLToPath(
