@@ -11,6 +11,8 @@ import { ElMessage } from "element-plus";
 import { captureException } from "@sentry/vue";
 import { positionAt, type PlayerBridge } from "../sync";
 import { useRoomStore } from "../useRoomStore";
+import { useMovieOutput } from "../audio/useMovieOutput";
+import { useDuckedMovieVolume } from "../audio/ducking";
 import playIcon from "../assets/room/playIcon.svg";
 import pauseIcon from "../assets/room/pauseIcon.svg";
 import rewindLeftIcon from "../assets/room/rewindLeftIcon.svg";
@@ -31,7 +33,19 @@ const emit = defineEmits<{
 
 const roomStore = useRoomStore();
 const room = computed(() => roomStore.room);
+const controlBlocked = computed(
+  () =>
+    !props.src ||
+    !roomStore.state.playback ||
+    props.interactionBlocked ||
+    props.synchronizationEnabled === false,
+);
+const seekBlocked = computed(
+  () => controlBlocked.value || durationSeconds.value <= 0,
+);
 const video = useTemplateRef<HTMLVideoElement>("video");
+useMovieOutput(video);
+useDuckedMovieVolume(video, () => props.volume);
 const mediaLoadFailed = ref(false);
 const videoScreen = useTemplateRef<HTMLDivElement>("videoScreen");
 const isFullScreen = ref(false);
@@ -69,8 +83,7 @@ async function toggleFullScreen(): Promise<void> {
 }
 
 function seekBySeconds(seconds: number) {
-  if (props.interactionBlocked || props.synchronizationEnabled === false)
-    return;
+  if (seekBlocked.value) return;
   roomStore.seekBy(seconds * 1000, durationSeconds.value * 1000);
 }
 
@@ -269,6 +282,17 @@ watch(
   },
 );
 
+watch(
+  seekBlocked,
+  (blocked) => {
+    if (!blocked) return;
+    seekPreview.value = null;
+    pendingSeek.value = null;
+    seekPointer.value = undefined;
+  },
+  { flush: "sync" },
+);
+
 function finishSeek(): void {
   pendingSeek.value = null;
   updateTimeline();
@@ -307,10 +331,20 @@ function handleMediaError(): void {
 }
 
 function previewSeek(event: Event): void {
+  if (seekBlocked.value) return;
   seekPreview.value = (event.currentTarget as HTMLInputElement).valueAsNumber;
 }
 
 function commitSeek(event: Event): void {
+  if (seekBlocked.value) {
+    seekPreview.value = null;
+    pendingSeek.value = null;
+    updateTimeline();
+    (event.currentTarget as HTMLInputElement).value = String(
+      displayedSeconds.value,
+    );
+    return;
+  }
   const seconds = (event.currentTarget as HTMLInputElement).valueAsNumber;
   pendingSeek.value = seconds;
   seekPreview.value = null;
@@ -322,7 +356,12 @@ const seekPointer = ref<{ id: number; slider: HTMLInputElement }>();
 
 function startSeekPointer(event: PointerEvent): void {
   const slider = event.currentTarget;
-  if (event.button !== 0 || !(slider instanceof HTMLInputElement)) return;
+  if (
+    seekBlocked.value ||
+    event.button !== 0 ||
+    !(slider instanceof HTMLInputElement)
+  )
+    return;
 
   seekPointer.value = { id: event.pointerId, slider };
 }
@@ -342,13 +381,7 @@ function releaseScreenClickFocus(event: MouseEvent): void {
 }
 
 function togglePlayback(): void {
-  if (
-    !props.src ||
-    !playback.value ||
-    props.interactionBlocked ||
-    props.synchronizationEnabled === false
-  )
-    return;
+  if (controlBlocked.value) return;
 
   if (isPaused.value) {
     unlockPlayer();
@@ -448,14 +481,6 @@ onBeforeUnmount(() => {
 });
 
 watch(
-  [video, () => props.volume],
-  ([element, volume]) => {
-    if (element) element.volume = volume / 100;
-  },
-  { immediate: true },
-);
-
-watch(
   () => props.src,
   () => {
     localEnded.value = false;
@@ -539,7 +564,7 @@ defineExpose({ unlockPlayer });
           type="button"
           class="room-view-player-button room-view-player-skip"
           aria-label="Назад на 15 секунд"
-          :disabled="!playback || durationSeconds === 0"
+          :disabled="seekBlocked"
           @click="seekBySeconds(-15)"
           @mousedown.prevent
         >
@@ -550,7 +575,7 @@ defineExpose({ unlockPlayer });
           type="button"
           class="room-view-player-button"
           :aria-label="isPaused ? 'Играть' : 'Пауза'"
-          :disabled="!playback"
+          :disabled="controlBlocked"
           @click="togglePlayback"
           @mousedown.prevent
         >
@@ -561,7 +586,7 @@ defineExpose({ unlockPlayer });
           type="button"
           class="room-view-player-button room-view-player-skip"
           aria-label="Вперёд на 15 секунд"
-          :disabled="!playback || durationSeconds === 0"
+          :disabled="seekBlocked"
           @click="seekBySeconds(15)"
           @mousedown.prevent
         >
@@ -578,7 +603,7 @@ defineExpose({ unlockPlayer });
           :max="timelineDuration"
           step="0.1"
           :value="displayedSeconds"
-          :disabled="!playback || durationSeconds === 0"
+          :disabled="seekBlocked"
           @input="previewSeek"
           @change="commitSeek"
           @pointercancel="seekPreview = null"

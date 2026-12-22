@@ -178,7 +178,7 @@ code {
   background: var(--surface);
 }
 
-.room-settings-volume-slider [class~="el-slider__runway"]::before {
+.volume-control-slider [class~="el-slider__runway"]::before {
   position: absolute;
   inset: -15px 0;
   content: "";

@@ -11,5 +11,6 @@ export * from "./protocol/playback.js";
 export * from "./protocol/presence.js";
 export * from "./protocol/source.js";
 export * from "./protocol/error.js";
+export * from "./protocol/media.js";
 export * from "./protocol/messages.js";
 export * from "./fixtures/messages.js";

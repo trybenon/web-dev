@@ -4,6 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node ../scripts/generate-demo-fingerprint.mts",
+    "prebuild": "node ../scripts/generate-demo-fingerprint.mts",
+    "prebuild:e2e": "node ../scripts/generate-demo-fingerprint.mts",
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
     "build:e2e": "vite build --mode e2e",
@@ -16,6 +19,7 @@
     "@watch-together/shared": "file:../shared",
     "element-plus": "^2.14.7",
     "mediabunny": "1.61.3",
+    "livekit-client": "^2.26.3",
     "pinia": "^4.1.0",
     "vue": "^3.5.44"
   },

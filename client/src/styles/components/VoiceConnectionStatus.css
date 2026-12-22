@@ -1,0 +1,19 @@
+.voice-connection-status {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 300px;
+  padding-block: 4px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.voice-connection-error {
+  color: var(--danger);
+}
+
+.voice-connection-hint {
+  font-size: 12px;
+}

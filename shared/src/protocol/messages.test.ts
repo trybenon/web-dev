@@ -11,7 +11,7 @@ import {
   parseServerMessage,
   ServerMessageSchema,
 } from "./messages.js";
-
+import { replyTo } from "./media.js";
 /** Все значения поля type, которые знает схема. */
 function typesOf(
   schema: typeof ClientMessageSchema | typeof ServerMessageSchema,
@@ -122,5 +122,16 @@ describe("parseServerMessage", () => {
   it("отклоняет сообщение клиента", () => {
     const raw = JSON.stringify(clientExamples.syncPing);
     expect(parseServerMessage(raw).ok).toBe(false);
+  });
+});
+describe("replyTo", () => {
+  it("переносит номер запроса в ошибку", () => {
+    expect(replyTo(clientExamples.mediaTokenRequest)).toEqual({
+      requestId: "m-1",
+    });
+  });
+
+  it("у сообщений без номера — ничего", () => {
+    expect(replyTo(clientExamples.playbackIntent)).toEqual({});
   });
 });

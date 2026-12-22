@@ -2,6 +2,10 @@ import { fileURLToPath } from "node:url";
 import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vitest/config";
 
+import { generateDemoFingerprint } from "./scripts/generate-demo-fingerprint.mts";
+
+await generateDemoFingerprint();
+
 export default defineConfig({
   plugins: [vue()],
   resolve: {
@@ -17,6 +21,7 @@ export default defineConfig({
       "client/src/**/*.test.ts",
       "server/src/**/*.test.ts",
       "shared/src/**/*.test.ts",
+      "scripts/**/*.test.ts",
     ],
     coverage: {
       provider: "v8",

@@ -12,6 +12,7 @@ import {
 import App from "./App.vue";
 import RoomPlayer from "./components/RoomPlayer.vue";
 import { fingerprintFile } from "./media/fingerprint";
+import demoFingerprint from "./media/demo-fingerprint.json";
 import {
   createPlayerBridge,
   createStubSyncClient,
@@ -194,9 +195,9 @@ describe("file selection and source comparison", () => {
         app.get('button[aria-label="Играть"]').attributes("disabled"),
       ).toBeUndefined();
       await app.get('button[aria-label="Настройки"]').trigger("click");
-      expect(app.get(".participant-list-mismatch").text()).toContain(
-        "Другой файл",
-      );
+      expect(
+        app.get(".participant-list-mismatch").attributes("aria-label"),
+      ).toBe("Другой файл");
     },
   );
 
@@ -357,23 +358,24 @@ describe("file selection and source comparison", () => {
     expect(propose).not.toHaveBeenCalled();
   });
 
-  it("downloads demo bytes for hashing and aborts the request when selection changes", async () => {
+  it("uses the generated demo fingerprint without a second video download", async () => {
     await enterRoom();
-    const blob = new Blob(["demo"]);
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: true, blob: async () => blob });
+    const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     await app
       .findAll("button")
       .find((button) => button.text() === "Смотреть демо")!
       .trigger("click");
     await metadata(89);
-    expect(fingerprintFile).toHaveBeenCalledWith(blob);
-    expect(client.getState().source.source?.durationMs).toBe(89_000);
-    const signal = fetch.mock.calls[0][1].signal as AbortSignal;
-    await app.get('button[aria-label="Сменить видео"]').trigger("click");
-    expect(signal.aborted).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(fingerprintFile).not.toHaveBeenCalled();
+    expect(client.getState().source.source).toMatchObject({
+      fingerprint: demoFingerprint,
+      durationMs: 89000,
+    });
+    expect(
+      app.get('button[aria-label="Играть"]').attributes("disabled"),
+    ).toBeUndefined();
   });
 });
 
@@ -384,7 +386,9 @@ it("invalidates a previous positive check when the file is removed", async () =>
   await vi.advanceTimersByTimeAsync(3);
   expect(client.getState().source.checks).toEqual([]);
   await app.get('button[aria-label="Настройки"]').trigger("click");
-  expect(app.get(".participant-list-source").text()).toBe("Ещё не сверял");
+  expect(app.get(".participant-list-source").attributes("aria-label")).toBe(
+    "Ещё не сверял",
+  );
 });
 it("returns to selection when mismatch consent is declined", async () => {
   await enterRoom();
@@ -490,4 +494,70 @@ it("keeps a hovered warning stationary while the controls timer would expire", a
   await vi.advanceTimersByTimeAsync(1100);
   expect(player.classes()).not.toContain("room-player-controls-visible");
   expect(warning.text()).toBe("!");
+});
+
+it("disables playback and seeking during fingerprinting and after a read error", async () => {
+  await enterRoom();
+  let reject!: (reason: Error) => void;
+  vi.mocked(fingerprintFile).mockImplementationOnce(
+    () =>
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+  );
+  const seek = vi.spyOn(client, "seek"),
+    play = vi.spyOn(client, "play");
+  await chooseFile();
+  const slider = app.get(".room-view-seek");
+  for (const name of ["Играть", "Назад на 15 секунд", "Вперёд на 15 секунд"])
+    expect(
+      app.get(`button[aria-label="${name}"]`).attributes("disabled"),
+    ).toBeDefined();
+  expect(slider.attributes("disabled")).toBeDefined();
+  (slider.element as HTMLInputElement).value = "40";
+  // trigger() намеренно пропускает disabled-элементы: отправляем события напрямую,
+  // чтобы дополнительно проверить защиту обработчиков от программного вызова.
+  slider.element.dispatchEvent(new Event("input", { bubbles: true }));
+  slider.element.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(seek).not.toHaveBeenCalled();
+  expect(play).not.toHaveBeenCalled();
+  expect((slider.element as HTMLInputElement).valueAsNumber).toBe(0);
+  reject(new Error("Read failed"));
+  await vi.advanceTimersByTimeAsync(3);
+  expect(slider.attributes("disabled")).toBeDefined();
+  expect(
+    app.get('button[aria-label="Играть"]').attributes("disabled"),
+  ).toBeDefined();
+  expect(
+    app
+      .get('button[aria-label="Войти в полноэкранный режим"]')
+      .attributes("disabled"),
+  ).toBeUndefined();
+});
+
+it("clears preview, pending seek and dragging when synchronization is revoked", async () => {
+  await enterRoom();
+  await chooseFile();
+  const slider = app.get(".room-view-seek"),
+    video = app.get("video");
+  (slider.element as HTMLInputElement).value = "25";
+  await slider.trigger("change");
+  expect((slider.element as HTMLInputElement).valueAsNumber).toBe(25);
+  client.proposeSource({ ...sharedOffer, fingerprint: otherFingerprint });
+  await vi.advanceTimersByTimeAsync(3);
+  expect(slider.attributes("disabled")).toBeDefined();
+  expect((slider.element as HTMLInputElement).valueAsNumber).toBe(0);
+  const seek = vi.spyOn(client, "seek");
+  await app.get(".room-view-source-confirmation button").trigger("click");
+  expect(slider.attributes("disabled")).toBeUndefined();
+  (slider.element as HTMLInputElement).value = "30";
+  await slider.trigger("input");
+  expect((slider.element as HTMLInputElement).valueAsNumber).toBe(30);
+  client.proposeSource({ ...sharedOffer, fingerprint: otherFingerprint });
+  await vi.advanceTimersByTimeAsync(3);
+  video.element.currentTime = 5;
+  await video.trigger("timeupdate");
+  expect((slider.element as HTMLInputElement).valueAsNumber).toBe(5);
+  expect(seek).not.toHaveBeenCalled();
 });

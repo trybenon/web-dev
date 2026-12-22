@@ -9,9 +9,16 @@ import {
 } from "vue";
 import { ElMessage } from "element-plus";
 import type { RoomView } from "../sync";
-import type { Fingerprint, SourceOffer } from "@watch-together/shared";
+import {
+  FingerprintSchema,
+  type Fingerprint,
+  type SourceOffer,
+} from "@watch-together/shared";
+import generatedDemoFingerprint from "../media/demo-fingerprint.json";
 import { compareFingerprints, fingerprintFile } from "../media/fingerprint";
 import { useRoomStore } from "../useRoomStore";
+
+import RoomVoiceControls from "./RoomVoiceControls.vue";
 
 import RoomPlayer from "./RoomPlayer.vue";
 import RoomVideoSelection from "./RoomVideoSelection.vue";
@@ -35,6 +42,7 @@ const roomStore = useRoomStore();
 const source = computed(() => roomStore.state.source.source);
 
 const demoUrl = "/media/demo.webm";
+const demoFingerprint = FingerprintSchema.parse(generatedDemoFingerprint);
 
 type SelectedVideo =
   { kind: "demo" } | { kind: "local"; file: File; url: string };
@@ -116,11 +124,9 @@ watch(
   selectedVideo,
   async (selection, _, onCleanup) => {
     const roomId = roomStore.room?.roomId;
-    const abort = new AbortController();
     let cancelled = false;
     onCleanup(() => {
       cancelled = true;
-      abort.abort();
     });
     acceptedSourceRev.value = null;
     sharedQuestionRev.value = null;
@@ -136,15 +142,10 @@ watch(
     if (!selection) return;
 
     try {
-      let blob: Blob;
-      if (selection.kind === "local") {
-        blob = selection.file;
-      } else {
-        const response = await fetch(demoUrl, { signal: abort.signal });
-        if (!response.ok) throw new Error("Не удалось загрузить демо");
-        blob = await response.blob();
-      }
-      const fingerprint = await fingerprintFile(blob);
+      const fingerprint =
+        selection.kind === "local"
+          ? await fingerprintFile(selection.file)
+          : demoFingerprint;
       if (
         !cancelled &&
         selectedVideo.value === selection &&
@@ -636,6 +637,9 @@ onBeforeUnmount(() => {
               <img :src="inviteIcon" alt="" />
             </el-button>
           </el-tooltip>
+        </div>
+        <div class="room-view-toolbar-centre">
+          <RoomVoiceControls v-if="room" />
         </div>
         <div class="room-view-toolbar-right">
           <el-tooltip
