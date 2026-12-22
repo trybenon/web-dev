@@ -1,76 +1,76 @@
 /* у контейнера с подписями pointer-events: none — кнопкам возвращаем нажатия */
 .audio-fix {
-    display: grid;
-    gap: 8px;
-    max-width: 420px;
-    box-sizing: border-box;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background-color: rgb(0 0 0 / 85%);
-    color: var(--text-h);
-    font-size: 14px;
-    text-align: start;
-    pointer-events: auto;
+  display: grid;
+  gap: 8px;
+  max-width: 420px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: rgb(0 0 0 / 85%);
+  color: var(--text-h);
+  font-size: 14px;
+  text-align: start;
+  pointer-events: auto;
 }
 
 .audio-fix p {
-    margin: 0;
-    padding: 0;
-    background: none;
-    font-size: inherit;
+  margin: 0;
+  padding: 0;
+  background: none;
+  font-size: inherit;
 }
 
 .audio-fix-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .audio-fix progress {
-    flex: 1;
-    min-width: 100px;
-    accent-color: var(--accent);
+  flex: 1;
+  min-width: 100px;
+  accent-color: var(--accent);
 }
 
 .audio-fix-percent {
-    min-width: 4ch;
-    text-align: end;
-    font-variant-numeric: tabular-nums;
+  min-width: 4ch;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 
 .audio-fix-select,
 .audio-fix-button {
-    padding: 5px 10px;
-    border: 1px solid var(--accent-border);
-    border-radius: 6px;
-    background-color: var(--accent-bg);
-    color: var(--text-h);
-    font: inherit;
-    cursor: pointer;
+  padding: 5px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: 6px;
+  background-color: var(--accent-bg);
+  color: var(--text-h);
+  font: inherit;
+  cursor: pointer;
 }
 
 .audio-fix-select {
-    flex: 1;
-    min-width: 0;
+  flex: 1;
+  min-width: 0;
 }
 
 .audio-fix-select option {
-    background-color: var(--surface);
+  background-color: var(--surface);
 }
 
 .audio-fix-button:hover,
 .audio-fix-button:focus-visible {
-    border-color: var(--accent);
+  border-color: var(--accent);
 }
 
 /* подписи занимают половину плеера: на телефоне полоске этого мало.
    Снизу место для «Видео на паузе», иначе она закроет кнопку */
 @media (width <= 720px) {
-    .audio-fix {
-        width: calc(200% + 24px);
-        max-width: none;
-        margin-bottom: 44px;
-        font-size: 13px;
-    }
+  .audio-fix {
+    width: calc(200% + 24px);
+    max-width: none;
+    margin-bottom: 44px;
+    font-size: 13px;
+  }
 }

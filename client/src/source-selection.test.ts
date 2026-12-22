@@ -118,6 +118,7 @@ async function setSharedSource(
   client.proposeSource({ ...sharedOffer, durationMs });
   await vi.advanceTimersByTimeAsync(latencyMs);
 }
+
 describe("исправление звука", () => {
   const silentFilm: Awaited<ReturnType<typeof checkFile>> = {
     info: {
@@ -182,6 +183,7 @@ describe("исправление звука", () => {
     expect(remove).toHaveBeenCalledOnce();
   });
 });
+
 describe("file selection and source comparison", () => {
   it("publishes the first file after metadata is ready and reports its match", async () => {
     await enterRoom();

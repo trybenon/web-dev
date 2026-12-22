@@ -34,7 +34,6 @@ import AudioFixPanel from "./AudioFixPanel.vue";
 import { fixableTracks } from "../media/audio-fix";
 import { useAudioFix } from "../media/useAudioFix";
 import type { AudioTrackInfo } from "../media/verdict";
-
 import { checkFile } from "../media/check-file";
 import { fileCheckMessage } from "../media/file-check-message";
 
@@ -55,7 +54,6 @@ type SelectedVideo =
 const selectedVideo = ref<SelectedVideo | null>(null);
 const audioCheckMessage = ref<ReturnType<typeof fileCheckMessage> | null>(null);
 const isAudioChecking = ref(false);
-
 const audioFix = useAudioFix();
 /** Дорожки, которые предлагаем исправить; «Оставить как есть» очищает список. */
 const tracksToFix = shallowRef<AudioTrackInfo[]>([]);
@@ -114,6 +112,8 @@ const sharedQuestionRev = ref<number | null>(null);
 
 const videoUrl = computed(() => {
   if (selectedVideo.value?.kind === "demo") return demoUrl;
+  // исправленная копия заменяет только адрес: отпечаток и имя — от исходника,
+  // поэтому для комнаты файл остаётся тем же
   return audioFix.url.value ?? selectedVideo.value?.url;
 });
 
@@ -525,6 +525,7 @@ onBeforeUnmount(() => {
                 (sourceDescription ||
                   visibleSourceNotice ||
                   isAudioChecking ||
+                  audioCheckMessage ||
                   tracksToFix.length)
               "
               class="room-view-source"
