@@ -1,8 +1,19 @@
 <script setup lang="ts">
 import type { RoomView, SourceView } from "../sync";
 import ParticipantList from "./ParticipantList.vue";
-import soundIcon from "../assets/room/soundIcon.svg";
-import soundOffIcon from "../assets/room/soundOffIcon.svg";
+import AudioDeviceSettings from "./AudioDeviceSettings.vue";
+import VolumeControl from "./VolumeControl.vue";
+import { useVoiceStore } from "../livekit/voice";
+import { useMovieDucking } from "../audio/ducking";
+
+const voice = useVoiceStore();
+const ducking = useMovieDucking();
+
+function updateVoicesVolume(value: number | number[]): void {
+  if (typeof value === "number") {
+    voice.voicesVolume = value;
+  }
+}
 
 defineProps<{ room: RoomView; volume: number; source?: SourceView }>();
 
@@ -42,40 +53,37 @@ function commitVolume(value: number | number[]): void {
     </el-button>
 
     <ParticipantList :peers="room.peers" :you="room.you" :source="source" />
+    <AudioDeviceSettings />
     <div class="room-settings-volume">
       <span>Громкость видео</span>
 
-      <button
-        type="button"
-        class="room-settings-sound"
-        :aria-label="
-          volume === 0 ? 'Включить звук видео' : 'Выключить звук видео'
-        "
-        @click="emit('toggleVolume')"
-      >
-        <img :src="volume === 0 ? soundOffIcon : soundIcon" alt="" />
-      </button>
-
-      <div class="room-settings-volume-control">
-        <el-slider
-          class="room-settings-volume-slider"
-          aria-label="Громкость видео"
-          :model-value="volume"
-          :show-tooltip="false"
-          @update:model-value="updateVolume"
-          @change="commitVolume"
-        />
-
-        <div class="room-settings-volume-guide" aria-hidden="true">
-          <span
-            class="room-settings-volume-tip"
-            :style="{ insetInlineStart: `${volume}%` }"
-          >
-            {{ volume }}%
-          </span>
-        </div>
-      </div>
+      <VolumeControl
+        :model-value="volume"
+        label="Громкость видео"
+        sound-label="звук видео"
+        @update:model-value="updateVolume"
+        @change="commitVolume"
+        @toggle="emit('toggleVolume')"
+      />
     </div>
+    <div class="room-settings-volume room-settings-voices">
+      <span>Громкость чата</span>
+      <VolumeControl
+        :model-value="voice.voicesVolume"
+        label="Громкость чата"
+        sound-label="звук чата"
+        @update:model-value="updateVoicesVolume"
+        @toggle="voice.toggleVoicesVolume()"
+      />
+    </div>
+    <label class="room-settings-ducking">
+      <span>Приглушать фильм при разговоре</span>
+      <el-switch
+        v-model="ducking.enabled"
+        class="room-settings-ducking-switch"
+        aria-label="Приглушать фильм при разговоре"
+      />
+    </label>
   </aside>
 </template>
 

@@ -18,6 +18,7 @@
     "@sentry/vue": "^10.78.0",
     "@watch-together/shared": "file:../shared",
     "element-plus": "^2.14.7",
+    "mediabunny": "1.61.3",
     "livekit-client": "^2.26.3",
     "pinia": "^4.1.0",
     "vue": "^3.5.44"
