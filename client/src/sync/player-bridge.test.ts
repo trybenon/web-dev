@@ -170,6 +170,20 @@ describe("createPlayerBridge", () => {
     });
   });
 
+  it("локальный фильм готов весь, даже если buffered обрывается", () => {
+    // так отвечает Firefox на MKV в 27 ГБ: 609 секунд из 9216
+    video.buffered = { length: 1, start: () => 0, end: () => 609 };
+    video.currentTime = 3_685;
+    Object.defineProperty(video, "duration", { value: 9_216 });
+    video.emit("seeked");
+    expect(lastReport().bufferedAheadMs).toBe(5_531_000);
+
+    // видео по ссылке грузится из сети: тут верим buffered
+    video.currentSrc = "https://example.com/film.mp4";
+    video.emit("seeked");
+    expect(lastReport().bufferedAheadMs).toBe(0);
+  });
+
   it("пауза: останавливает, встаёт на позицию и подтверждает", () => {
     video.paused = false;
     command({ kind: "pause", rev: 3, positionMs: 12_000 });

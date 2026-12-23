@@ -218,14 +218,25 @@ export function createPlayerBridge(
     return stalled ? "buffering" : "playing";
   }
 
-  function report(): void {
-    const ranges: Array<[number, number]> = [];
-    for (let i = 0; i < video.buffered.length; i++) {
-      ranges.push([video.buffered.start(i), video.buffered.end(i)]);
+  /** Отрезки видео, готовые к показу, в секундах. */
+  function readyRanges(): Array<[number, number]> {
+    const { currentSrc, duration, buffered } = video;
+    // локальный файл уже весь на диске, загружать нечего. А Firefox у большого
+    // MKV показывает в buffered только начало фильма, и комната ждала бы зря
+    if (currentSrc.startsWith("blob:") && Number.isFinite(duration)) {
+      return [[0, duration!]];
     }
+    const ranges: Array<[number, number]> = [];
+    for (let i = 0; i < buffered.length; i++) {
+      ranges.push([buffered.start(i), buffered.end(i)]);
+    }
+    return ranges;
+  }
+
+  function report(): void {
     port.report({
       readyState: video.readyState,
-      bufferedAheadMs: bufferedAheadMs(ranges, video.currentTime),
+      bufferedAheadMs: bufferedAheadMs(readyRanges(), video.currentTime),
       playerState: playerState(),
       hasSource: hasSource(),
       ended: video.ended ?? false,
