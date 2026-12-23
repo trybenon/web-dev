@@ -1,0 +1,122 @@
+.room-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-h);
+  text-align: start;
+}
+
+.room-chat h2,
+.room-chat p {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.room-chat ul {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent-border) transparent;
+}
+
+.room-chat li {
+  width: fit-content;
+  max-width: 85%;
+  box-sizing: border-box;
+  margin-block-end: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+
+.room-chat li.room-chat-own {
+  margin-inline-start: auto;
+  background: var(--accent-bg);
+}
+
+.room-chat-author {
+  display: block;
+  color: var(--text);
+  font-size: 0.75em;
+}
+
+.room-chat-message-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.room-chat-message-text {
+  min-width: 0;
+}
+
+.room-chat-message-line time {
+  margin-inline-start: auto;
+  color: var(--text);
+  font-size: 0.7em;
+  white-space: nowrap;
+}
+
+.room-chat form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-block-start: auto;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--border);
+}
+
+.room-chat input {
+  min-width: 0;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+}
+
+.room-chat button {
+  padding: 4px 6px;
+  border: 1px solid var(--accent-border);
+  border-radius: 6px;
+  background: var(--accent-bg);
+  color: inherit;
+  cursor: pointer;
+}
+
+.room-chat form input,
+.room-chat form button {
+  min-height: 36px;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 13px;
+}
+
+.room-chat button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.room-chat form button[type="submit"] {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  padding: 0;
+}
+
+.room-chat small {
+  font-size: 0.75em;
+}
