@@ -23,6 +23,7 @@ import RoomVideoSelection from "./RoomVideoSelection.vue";
 import RoomSettings from "./RoomSettings.vue";
 import RoomChat from "./RoomChat.vue";
 
+import chatIcon from "../assets/room/chatIcon.svg";
 import settingsIcon from "../assets/room/settingsIcon.svg";
 import inviteIcon from "../assets/room/inviteIcon.svg";
 import exitIcon from "../assets/room/exitIcon.svg";
@@ -619,22 +620,7 @@ onBeforeUnmount(() => {
                 :aria-expanded="chatOpen"
                 @click="sidePanel = chatOpen ? null : 'chat'"
               >
-                <svg
-                  aria-hidden="true"
-                  width="32"
-                  height="32"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--accent)"
-                  stroke-width="1.5"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path
-                    d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z"
-                  />
-                  <path d="M8 9h8M8 13h5" />
-                </svg>
+                <img :src="chatIcon" alt="" />
               </el-button>
             </span>
           </el-tooltip>

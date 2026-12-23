@@ -47,6 +47,37 @@ describe("chat stream cleanup", () => {
     vi.useRealTimers();
   });
 
+  it.each([
+    ["1766500000000", 1766500000000],
+    ["invalid", 1766500002000],
+    [undefined, 1766500002000],
+  ])(
+    "uses the original send time or falls back to the stream header (%s)",
+    async (sentAt, expected) => {
+      const { handler, onMessage, dispose } = setup();
+      const reader = {
+        info: {
+          timestamp: 1766500002000,
+          attributes: { messageId: "id-1", sentAt },
+        },
+        withAbortSignal: () =>
+          (async function* () {
+            yield "Привет";
+          })(),
+      } as unknown as Reader;
+
+      await handler(reader, { identity: "peer" });
+
+      expect(onMessage).toHaveBeenCalledWith({
+        messageId: "id-1",
+        senderIdentity: "peer",
+        text: "Привет",
+        sentAt: expected,
+      });
+      dispose();
+    },
+  );
+
   it("cancels a rejected stream without reading it", async () => {
     const { handler, onMessage, dispose } = setup();
     const { reader, cancel, withAbortSignal } = mockReader({

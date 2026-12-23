@@ -12,11 +12,12 @@ const MAX_ACTIVE_READS = 8;
 
 export interface IncomingChatMessage extends ChatPayload {
   senderIdentity: string;
+  sentAt: number;
 }
 
 export async function sendChatMessage(
   room: Room,
-  message: ChatPayload,
+  message: ChatPayload & { sentAt: number },
 ): Promise<void> {
   if (!isValidChatText(message.text)) {
     throw new Error("Недопустимый текст сообщения");
@@ -24,8 +25,17 @@ export async function sendChatMessage(
 
   await room.localParticipant.sendText(message.text, {
     topic: CHAT_TOPIC,
-    attributes: { messageId: message.messageId },
+    attributes: {
+      messageId: message.messageId,
+      sentAt: String(message.sentAt),
+    },
   });
+}
+
+function isTimestamp(value: number): boolean {
+  return (
+    Number.isSafeInteger(value) && value > 0 && value <= 253_402_300_799_999
+  );
 }
 
 export function listenForChatMessages(
@@ -64,7 +74,16 @@ export function listenForChatMessages(
 
       if (!active || read.signal.aborted || !isValidChatText(text)) return;
 
+      const originalSentAt = Number(reader.info.attributes?.sentAt);
+      const streamSentAt = reader.info.timestamp;
+      const sentAt = isTimestamp(originalSentAt)
+        ? originalSentAt
+        : isTimestamp(streamSentAt)
+          ? streamSentAt
+          : Date.now();
+
       onMessage({
+        sentAt,
         messageId,
         text,
         senderIdentity: participant.identity,

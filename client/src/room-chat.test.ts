@@ -88,7 +88,12 @@ describe("RoomChat", () => {
       const receive = transport.listen.mock.calls[0]?.[1];
       const text = "<script>пример</script>";
 
-      receive({ senderIdentity: "vlad", messageId: "message-2", text });
+      receive({
+        senderIdentity: "vlad",
+        messageId: "message-2",
+        sentAt: 1766500000000,
+        text,
+      });
       await flushPromises();
 
       expect(chat.get(".room-chat-message-text").text()).toBe(text);
@@ -134,6 +139,7 @@ describe("RoomChat", () => {
       const retriedMessage = transport.send.mock.calls[1]?.[1];
       expect(firstMessage).toMatchObject({
         messageId: expect.any(String),
+        sentAt: expect.any(Number),
         text: "привет",
       });
       expect(retriedMessage).toEqual(firstMessage);
@@ -158,6 +164,7 @@ describe("RoomChat", () => {
       const message = {
         senderIdentity: "vlad",
         messageId: "message-1",
+        sentAt: 1766500000000,
         text: "привет",
       };
 
@@ -167,6 +174,9 @@ describe("RoomChat", () => {
 
       expect(chat.findAll("li")).toHaveLength(1);
       expect(chat.get(".room-chat-message-text").text()).toBe("привет");
+      expect(chat.get("time").attributes("datetime")).toBe(
+        new Date(message.sentAt).toISOString(),
+      );
       expect(chat.get("li strong").text()).toBe("Влад");
       expect(chat.get("li").classes()).not.toContain("room-chat-own");
     } finally {

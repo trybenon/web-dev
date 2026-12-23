@@ -14,6 +14,11 @@ const props = defineProps<{
 }>();
 const media = useMediaConnection();
 const draft = ref("");
+const messageTime = new Intl.DateTimeFormat("ru-RU", {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
 type MessageStatus = "received" | "sending" | "sent" | "failed";
 
 interface ChatEntry extends IncomingChatMessage {
@@ -119,6 +124,7 @@ async function sendOwnMessage(message: IncomingChatMessage): Promise<void> {
     await sendChatMessage(room, {
       messageId: message.messageId,
       text: message.text,
+      sentAt: message.sentAt,
     });
     setOwnStatus(message, "sent");
   } catch {
@@ -136,6 +142,7 @@ function submit(): void {
     messageId: crypto.randomUUID(),
     text: prepareChatText(draft.value),
     senderIdentity: room.localParticipant.identity,
+    sentAt: Date.now(),
   };
 
   addMessage(message, "sending");
@@ -163,7 +170,12 @@ function submit(): void {
         :class="{ 'room-chat-own': message.status !== 'received' }"
       >
         <strong class="room-chat-author">{{ message.senderName }}</strong>
-        <span class="room-chat-message-text">{{ message.text }}</span>
+        <div class="room-chat-message-line">
+          <span class="room-chat-message-text">{{ message.text }}</span>
+          <time :datetime="new Date(message.sentAt).toISOString()">
+            {{ messageTime.format(message.sentAt) }}
+          </time>
+        </div>
         <small v-if="message.status === 'sending'"> — Отправляется…</small>
 
         <template v-else-if="message.status === 'failed'">

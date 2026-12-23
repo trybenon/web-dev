@@ -52,6 +52,23 @@
   font-size: 0.75em;
 }
 
+.room-chat-message-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.room-chat-message-text {
+  min-width: 0;
+}
+
+.room-chat-message-line time {
+  margin-inline-start: auto;
+  color: var(--text);
+  font-size: 0.7em;
+  white-space: nowrap;
+}
+
 .room-chat form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
