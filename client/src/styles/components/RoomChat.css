@@ -1,4 +1,6 @@
 .room-chat {
+  --room-chat-padding: 8px;
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -6,7 +8,7 @@
   min-width: 0;
   min-height: 0;
   box-sizing: border-box;
-  padding: 8px;
+  padding: var(--room-chat-padding);
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
@@ -30,11 +32,10 @@
   flex: 1 1 0;
   min-height: 0;
   margin: 0;
+  margin-inline-end: calc(-1 * var(--room-chat-padding));
   padding: 0;
-  overflow-y: auto;
+  padding-inline-end: var(--room-chat-padding);
   list-style: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--accent-border) transparent;
 }
 
 .room-chat li {
@@ -129,10 +130,16 @@
 }
 
 .room-view-mobile .room-chat {
+  --room-chat-padding: 16px;
+
   height: 100%;
-  padding: 24px 16px 16px;
-  border: 0;
-  border-radius: 0;
+}
+
+.room-view-mobile .room-chat h2 {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding-inline-end: 48px;
 }
 
 .room-view-mobile .room-chat :is(li, form) button,

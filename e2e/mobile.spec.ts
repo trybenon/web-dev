@@ -100,12 +100,27 @@ test("touch playback, rotation, settings and local file selection", async ({
   expect(await video.boundingBox()).toEqual(before);
 
   await button("Открыть чат").tap();
-  const chat = page.getByRole("dialog", { name: "Текстовый чат" });
+  const chat = page.getByRole("region", { name: "Текстовый чат" });
   const message = chat.getByRole("textbox", { name: "Сообщение" });
   await expect(message).toBeVisible();
   await expect(message).toHaveCSS("min-height", "44px");
+  await expect(chat.getByRole("log")).toHaveCSS("scrollbar-width", "thin");
   await expectNoOverflow(page);
-  expect(await video.boundingBox()).toEqual(before);
+  const compactScreen = await screen.boundingBox();
+  const raisedVideo = await video.boundingBox();
+  const chatBox = await chat.boundingBox();
+  if (!compactScreen || !raisedVideo || !chatBox) {
+    throw new Error("Missing portrait layout");
+  }
+  expect(compactScreen.height).toBeLessThan(panel.height);
+  expect(raisedVideo.y).toBeCloseTo(compactScreen.y + 1, 0);
+  expect(raisedVideo.height).toBe(before.height);
+  expect(chatBox.y).toBeGreaterThanOrEqual(
+    compactScreen.y + compactScreen.height,
+  );
+  const compactNotices = await notices.boundingBox();
+  expect(compactNotices?.height).toBeGreaterThanOrEqual(56);
+  await expect(notices).toContainText("поставил(а) паузу");
   await message.fill("Черновик");
   await chat.getByRole("button", { name: "Закрыть чат" }).tap();
   await expect(chat).toBeHidden();
@@ -115,18 +130,35 @@ test("touch playback, rotation, settings and local file selection", async ({
   await expect(chat).toBeHidden();
 
   await button("Настройки").tap();
-  const drawer = page.getByRole("dialog", { name: "Настройки комнаты" });
+  const settings = page.getByRole("complementary", {
+    name: "Настройки комнаты",
+  });
   await expect(
-    drawer.getByRole("heading", { name: "Участники" }),
+    settings.getByRole("heading", { name: "Участники" }),
   ).toBeVisible();
   await expectNoOverflow(page);
-  expect(await video.boundingBox()).toEqual(before);
+  const settingsContent = settings.locator(".room-settings-content");
+  await expect(settingsContent).toHaveCSS("scrollbar-width", "thin");
   await button("Выключить звук видео").tap();
   await expect(button("Включить звук видео")).toBeVisible();
+  expect(
+    await settingsContent.evaluate((content) => content.scrollTop),
+  ).toBeGreaterThan(0);
   await page.setViewportSize({ width: 640, height: 360 });
-  await expect(drawer).toBeVisible();
+  await expect(settings).toBeVisible();
+  await expect(video).toHaveCSS("height", "360px");
+  const landscapePanel = await settings.boundingBox();
+  if (!landscapePanel) throw new Error("Missing landscape panel");
+  expect(landscapePanel.x).toBeGreaterThan(320);
+  expect(landscapePanel.width / 640).toBeCloseTo(chatBox.height / 640, 1);
+  expect(landscapePanel.y + landscapePanel.height).toBeLessThanOrEqual(360);
+  const landscapeScroll = await settingsContent.evaluate((content) => {
+    content.scrollTop = content.scrollHeight;
+    return content.scrollTop;
+  });
+  expect(landscapeScroll).toBeGreaterThan(0);
   await button("Закрыть настройки").tap();
-  await expect(drawer).toBeHidden();
+  await expect(settings).toBeHidden();
   await expectNoOverflow(page);
   await expect(video).toHaveCSS("height", "360px");
   await expect(button("Сменить видео")).toBeHidden();
@@ -146,13 +178,26 @@ test("touch playback, rotation, settings and local file selection", async ({
   await expectNoOverflow(page);
   await page.setViewportSize({ width: 768, height: 1024 });
   await expect(video).toHaveCSS("width", "742px");
-  expect(await controls.boundingBox()).toEqual(await video.boundingBox());
+  await expect
+    .poll(async () =>
+      video.evaluate((element) => {
+        const overlay = element.parentElement?.querySelector(
+          ".room-view-player-controls",
+        );
+        const frame = element.getBoundingClientRect();
+        const overlayFrame = overlay?.getBoundingClientRect();
+        return (
+          overlayFrame?.y === frame.y && overlayFrame.height === frame.height
+        );
+      }),
+    )
+    .toBe(true);
   await expectNoOverflow(page);
   await page.setViewportSize({ width: 1180, height: 820 });
   await video.tap({ position: { x: 45, y: 250 } });
   await button("Настройки").tap();
-  await expect(drawer).toBeVisible();
+  await expect(settings).toBeVisible();
   await expectNoOverflow(page);
   await button("Закрыть настройки").tap();
-  await expect(drawer).toBeHidden();
+  await expect(settings).toBeHidden();
 });

@@ -65,7 +65,7 @@ const participants = computed(() =>
 <template>
   <h2 class="participant-list-title">Участники: {{ peers.length }}</h2>
 
-  <ul class="participant-list">
+  <ul class="participant-list room-panel-scroll">
     <li
       v-for="{
         peer,

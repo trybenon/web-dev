@@ -134,6 +134,13 @@ html:has(.room-player-expanded) {
   overflow: hidden;
 }
 
+.room-panel-scroll {
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent-border) transparent;
+}
+
 h1,
 h2 {
   font-family: var(--heading);

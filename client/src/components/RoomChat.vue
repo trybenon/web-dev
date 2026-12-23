@@ -172,7 +172,12 @@ function submit(): void {
       }}
     </p>
 
-    <ul role="log" aria-label="Сообщения" ref="messageList">
+    <ul
+      ref="messageList"
+      class="room-panel-scroll"
+      role="log"
+      aria-label="Сообщения"
+    >
       <li
         v-for="message in messages"
         :key="`${message.senderIdentity}:${message.messageId}`"

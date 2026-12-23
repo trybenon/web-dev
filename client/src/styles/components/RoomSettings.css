@@ -10,6 +10,15 @@
   flex-direction: column;
 }
 
+.room-settings-content {
+  display: contents;
+}
+
+.room-settings-title {
+  margin: auto 0 4px;
+  font-size: 16px;
+}
+
 .room-settings-volume {
   display: grid;
   grid-template-columns: var(--room-settings-label-width) minmax(0, 1fr);
@@ -55,11 +64,25 @@
 
 .room-view-mobile .room-settings {
   position: relative;
-  min-height: 100%;
+  min-height: 0;
   box-sizing: border-box;
-  border: 0;
-  padding: 24px 16px 16px;
+  padding: 56px 0 8px;
+}
+
+.room-view-mobile .room-settings-content {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  min-height: 0;
+  padding-inline: 16px;
+}
+
+.room-view-mobile .room-settings-content > * {
+  flex-shrink: 0;
+}
+
+.room-view-mobile .room-settings-title {
+  margin-block: 4px 0;
 }
 
 .room-view-mobile .room-settings-volume,

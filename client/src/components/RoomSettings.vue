@@ -38,38 +38,41 @@ function commitVolume(value: number | number[]): void {
   <aside class="room-settings" aria-label="Настройки комнаты">
     <RoomPanelClose label="Закрыть настройки" @close="emit('close')" />
 
-    <ParticipantList :peers="room.peers" :you="room.you" :source="source" />
-    <AudioDeviceSettings />
-    <div class="room-settings-volume">
-      <span>Громкость видео</span>
+    <div class="room-settings-content room-panel-scroll">
+      <ParticipantList :peers="room.peers" :you="room.you" :source="source" />
+      <h2 class="room-settings-title">Настройки</h2>
+      <AudioDeviceSettings />
+      <div class="room-settings-volume">
+        <span>Громкость видео</span>
 
-      <VolumeControl
-        :model-value="volume"
-        label="Громкость видео"
-        sound-label="звук видео"
-        @update:model-value="updateVolume"
-        @change="commitVolume"
-        @toggle="emit('toggleVolume')"
-      />
+        <VolumeControl
+          :model-value="volume"
+          label="Громкость видео"
+          sound-label="звук видео"
+          @update:model-value="updateVolume"
+          @change="commitVolume"
+          @toggle="emit('toggleVolume')"
+        />
+      </div>
+      <div class="room-settings-volume room-settings-voices">
+        <span>Громкость чата</span>
+        <VolumeControl
+          :model-value="voice.voicesVolume"
+          label="Громкость чата"
+          sound-label="звук чата"
+          @update:model-value="updateVoicesVolume"
+          @toggle="voice.toggleVoicesVolume()"
+        />
+      </div>
+      <label class="room-settings-ducking">
+        <span>Приглушать фильм при разговоре</span>
+        <el-switch
+          v-model="ducking.enabled"
+          class="room-settings-ducking-switch"
+          aria-label="Приглушать фильм при разговоре"
+        />
+      </label>
     </div>
-    <div class="room-settings-volume room-settings-voices">
-      <span>Громкость чата</span>
-      <VolumeControl
-        :model-value="voice.voicesVolume"
-        label="Громкость чата"
-        sound-label="звук чата"
-        @update:model-value="updateVoicesVolume"
-        @toggle="voice.toggleVoicesVolume()"
-      />
-    </div>
-    <label class="room-settings-ducking">
-      <span>Приглушать фильм при разговоре</span>
-      <el-switch
-        v-model="ducking.enabled"
-        class="room-settings-ducking-switch"
-        aria-label="Приглушать фильм при разговоре"
-      />
-    </label>
   </aside>
 </template>
 

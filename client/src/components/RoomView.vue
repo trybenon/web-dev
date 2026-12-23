@@ -620,6 +620,7 @@ onBeforeUnmount(() => {
     :class="{
       'room-view-mobile': mobile,
       'room-view-with-settings': sidePanel !== null && !mobile,
+      'room-view-panel-open': sidePanel !== null && mobile,
     }"
   >
     <div class="room-view-main">
@@ -880,14 +881,9 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <RoomPanel
-      v-if="room"
-      :model-value="settingsOpen"
-      :mobile="mobile"
-      title="Настройки комнаты"
-      @update:model-value="sidePanel = $event ? 'settings' : null"
-    >
+    <RoomPanel v-if="room" :open="sidePanel !== null" :mobile="mobile">
       <RoomSettings
+        v-if="settingsOpen"
         :room="room"
         :source="roomStore.state.source"
         @close="sidePanel = null"
@@ -896,18 +892,9 @@ onBeforeUnmount(() => {
         @toggle-volume="toggleVideoVolume"
         @volume-commit="rememberVideoVolume"
       />
-    </RoomPanel>
-    <RoomPanel
-      v-if="room"
-      :key="room.roomId"
-      :model-value="chatOpen"
-      :mobile="mobile"
-      keep-mounted
-      title="Текстовый чат"
-      @update:model-value="sidePanel = $event ? 'chat' : null"
-    >
       <RoomChat
         v-show="chatOpen"
+        :key="room.roomId"
         :open="chatOpen"
         closable
         :peers="room.peers"

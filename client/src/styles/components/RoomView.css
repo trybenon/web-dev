@@ -13,6 +13,13 @@
   padding: clamp(20px, 11.5svh, 70px) 13px 12px 10px;
 }
 
+.room-view-panel {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
 .room-view-main {
   display: grid;
   grid-template-rows: minmax(220px, 1fr) minmax(44px, auto);
@@ -224,9 +231,11 @@
 
 .room-view-mobile {
   --notice-shift: -48px;
+  --room-panel-share: 0.4;
   --room-left: max(12px, env(safe-area-inset-left));
   --room-right: max(12px, env(safe-area-inset-right));
 
+  position: relative;
   min-height: 100dvh;
   padding: env(safe-area-inset-top) 0 max(12px, env(safe-area-inset-bottom));
 }
@@ -313,10 +322,34 @@
     margin: 12px var(--room-right) 0 var(--room-left);
   }
 
+  .room-view-panel-open {
+    height: 100dvh;
+    grid-template-rows: auto minmax(180px, 1fr) auto;
+  }
+
+  .room-view-panel-open .room-view-main {
+    display: contents;
+  }
+
+  .room-view-panel-open .room-view-screen {
+    min-height: 160px;
+    grid-row: 1;
+  }
+
   .room-view-mobile .room-view-screen:not(.room-view-screen-empty) {
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--surface);
+  }
+
+  .room-view-panel-open .room-view-panel {
+    grid-row: 2;
+    max-height: max(180px, calc(100dvh * var(--room-panel-share)));
+    margin-inline: var(--room-left) var(--room-right);
+  }
+
+  .room-view-panel-open .room-view-toolbar {
+    grid-row: 3;
   }
 
   .room-view-mobile
@@ -342,6 +375,21 @@
 }
 
 @media (orientation: landscape) {
+  .room-view-mobile .room-view-panel {
+    --panel-top: max(12px, env(safe-area-inset-top));
+    --panel-bottom: max(12px, env(safe-area-inset-bottom));
+
+    position: absolute;
+    z-index: 3;
+    inset-block: var(--panel-top) var(--panel-bottom);
+    inset-inline-end: var(--room-right);
+    width: clamp(252px, calc(100% * var(--room-panel-share)), 420px);
+    max-height: calc(
+      var(--room-panel-viewport-height, 100dvh) - var(--panel-top) -
+        var(--panel-bottom)
+    );
+  }
+
   .room-view-mobile:has(.room-view-screen:not(.room-view-screen-empty)) {
     padding: 0;
     background: #000;

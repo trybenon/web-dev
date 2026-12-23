@@ -369,4 +369,21 @@
       padding: 0;
     }
   }
+
+  .room-view-panel-open .room-player:not(:fullscreen, .room-player-expanded) {
+    position: relative;
+    grid-template-rows: auto auto;
+
+    .room-view-video,
+    .room-view-player-controls {
+      grid-row: 1;
+    }
+
+    .room-player-notices {
+      grid-row: 2;
+      box-sizing: border-box;
+      min-height: 56px;
+      max-height: clamp(72px, 16dvh, 144px);
+    }
+  }
 }
