@@ -88,6 +88,7 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
     playback: null,
     hold: null,
     source: { source: null, checks: [] },
+    health: "ok",
   };
   /** Время сервера минус время страницы, мс; 0 — пока не откалибровано. */
   let serverOffset = 0;
@@ -196,6 +197,14 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
         ...(expectedSourceRev !== undefined ? { expectedSourceRev } : {}),
         ...(state.room ? { roomId: state.room.roomId } : {}),
       }),
+    waitForPeers: () =>
+      send({
+        type: "intent",
+        roomId: state.room?.roomId,
+        sourceRev: state.source.source?.rev ?? null,
+        intent: { action: "wait" },
+      }),
+    resync: () => send({ type: "resync" }),
     reportSourceMatch: (sourceRev, ok) =>
       send({
         type: "reportSourceMatch",

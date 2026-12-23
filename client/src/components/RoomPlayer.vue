@@ -11,6 +11,7 @@ import { ElMessage } from "element-plus";
 import { captureException } from "@sentry/vue";
 import { positionAt, type PlayerBridge } from "../sync";
 import { useRoomStore } from "../useRoomStore";
+import SyncActions from "./SyncActions.vue";
 import { useMovieOutput } from "../audio/useMovieOutput";
 import { useDuckedMovieVolume } from "../audio/ducking";
 import playIcon from "../assets/room/playIcon.svg";
@@ -655,6 +656,15 @@ defineExpose({ unlockPlayer });
         · до {{ secondsLeft }} с
       </span>
     </p>
+    <SyncActions
+      v-if="room && src && synchronizationEnabled !== false"
+      :room="room"
+      :source="roomStore.state.source"
+      :playing="playback?.status === 'playing'"
+      :health="roomStore.state.health"
+      @resync="roomStore.resync()"
+      @wait="roomStore.waitForPeers()"
+    />
   </div>
 </template>
 

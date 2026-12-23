@@ -171,7 +171,29 @@ describe("воспроизведение", () => {
     expect(state().playback).toMatchObject({ status: "playing", rev: 2 });
     expect(state().hold).toBeNull();
   });
+  it("«Подождать» во время игры — удержание lagging, потом снова игра", () => {
+    client.joinRoom("k7f3q", "Вася");
+    vi.advanceTimersByTime(LATENCY);
+    client.waitForPeers();
+    vi.advanceTimersByTime(LATENCY);
+    expect(state().playback?.status).toBe("waiting");
+    expect(state().hold).toMatchObject({
+      waitingFor: ["peer-anya"],
+      reason: "lagging",
+    });
+    vi.advanceTimersByTime(HOLD);
+    expect(state().playback?.status).toBe("playing");
+  });
 
+  it("«Подождать» на паузе ничего не меняет; resync у заглушки — пустой", () => {
+    created();
+    const before = state();
+    client.waitForPeers();
+    client.resync();
+    vi.advanceTimersByTime(LATENCY);
+    expect(state()).toBe(before);
+    expect(state().health).toBe("ok");
+  });
   it("в чужой комнате ждём остальных участников", () => {
     client.joinRoom("k7f3q", "Вася");
     vi.advanceTimersByTime(LATENCY);

@@ -24,6 +24,7 @@ import type {
   RoomView,
   SourceView,
   SyncState,
+  SyncHealth,
 } from "./types";
 import type {
   FromWorker,
@@ -149,6 +150,8 @@ export class SyncEngine {
   private startAt = Infinity;
   /** Когда пришёл последний замер с кадра, по часам воркера. */
   private lastFrameAt = -Infinity;
+  /** Что последний раз сказали о подстройке странице и серверу. */
+  private health: SyncHealth = "ok";
 
   constructor(options: EngineOptions) {
     this.post = options.post;
@@ -280,6 +283,8 @@ export class SyncEngine {
             );
         }
         this.apply();
+        // плеер выключили — отказ прошлой подстройки к нему больше не относится
+        this.updateHealth();
         this.sendPresence();
         return;
       case "player:reload":
@@ -297,6 +302,12 @@ export class SyncEngine {
         return;
       case "mediaToken":
         this.requestMediaToken(message.requestId);
+        return;
+      case "resync":
+        // тот же путь, что и перезагрузка плеера: команда комнаты заново,
+        // а suspend внутри apply начинает счёт неудач с нуля
+        this.commandRev = -1;
+        this.apply();
         return;
       case "dispose":
         this.dispose();
@@ -492,6 +503,8 @@ export class SyncEngine {
           if (this.playback && clocks && this.playerAttached) {
             this.execute(decision, this.playback, clocks);
           }
+          // новый фильм — новая попытка: отказ по старому снят
+          this.updateHealth();
           this.sendPresence();
         }
         this.emit();
@@ -681,6 +694,11 @@ export class SyncEngine {
     this.appliedRev = -1;
     this.commandRev = -1;
     this.startAt = Infinity;
+    // отказ подстройки относился к этой комнате, в следующую не переносим
+    if (this.health !== "ok") {
+      this.controller.suspend(this.now(), 0);
+      this.health = "ok";
+    }
   }
 
   private dispose(): void {
@@ -774,6 +792,8 @@ export class SyncEngine {
     this.execute(this.controller.suspend(now, settleMs), playback, clocks);
     if (playback.status === "playing") this.controller.noteStart();
     this.command(command);
+    // новая команда сняла отказ контура — пусть это сразу увидят
+    this.updateHealth();
   }
 
   private onMedia(media: MediaReport): void {
@@ -787,6 +807,8 @@ export class SyncEngine {
           this.playback,
           clocks,
         );
+      // свой файл кончился — подстраиваться не к чему, отказ снят
+      this.updateHealth();
     }
     // файл сменился или пропал: старое подтверждение больше не считается
     if (before?.hasSource && !media.hasSource) this.appliedRev = -1;
@@ -862,8 +884,16 @@ export class SyncEngine {
       this.command({ kind: "sample" });
     }
     this.execute(this.controller.decide(now), playback, clocks);
+    this.updateHealth();
   }
-
+  /** Состояние подстройки сменилось: показать странице и рассказать комнате. */
+  private updateHealth(): void {
+    const health = this.controller.health;
+    if (health === this.health) return;
+    this.health = health;
+    this.emit();
+    this.sendPresence();
+  }
   /**
    * Выполнить решение контура. Его скорость — поправка к скорости комнаты.
    * Ни перемотка, ни скорость не уходят на сервер: это дело одного плеера.
@@ -918,6 +948,7 @@ export class SyncEngine {
         appliedRev: this.appliedRev,
         // без предела один клиент отодвинул бы старт для всех
         rttMs: Math.min(10_000, Math.round(this.serverClock.rtt() ?? 0)),
+        health: this.health,
       },
     });
   }
@@ -953,6 +984,8 @@ export class SyncEngine {
       // удержание показываем, только пока оно про текущую ревизию
       hold: hold && playback && hold.rev === playback.rev ? hold.view : null,
       source: this.source,
+      // отказ относится к комнате: вне её подстраиваться не к чему
+      health: this.room ? this.health : "ok",
     };
     this.post({ type: "state", state });
   }

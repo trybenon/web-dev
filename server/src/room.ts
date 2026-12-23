@@ -10,7 +10,8 @@
  * - управление общее: намерение принимается от любого участника;
  * - любое изменение воспроизведения увеличивает rev;
  * - запуск и перемотка во время игры проходят через барьер с дедлайном;
- * - вход новичка и подвисание барьер не поднимают;
+ * - вход новичка и подвисание барьер не поднимают сами — только если
+ *   кто-то попросил «Подождать» (намерение wait);
  * - готовность засчитывается только для текущей ревизии (appliedRev);
  * - якорь с запасом: max(300 мс, наибольший RTT + 200 мс).
  */
@@ -57,8 +58,9 @@ export type PlaybackIntent = Extract<
   { type: "playback:intent" }
 >["payload"];
 
-/** Почему держим старт: ждём буфер после запуска или после перемотки. */
-type HoldReason = "buffering" | "seeking";
+/** Почему держим старт: ждём буфер после запуска или после перемотки,
+ * или кто-то попросил подождать. */
+type HoldReason = "buffering" | "seeking" | "lagging";
 
 /** Исходящее сообщение: кому и что. */
 export interface Outbound {
@@ -92,6 +94,7 @@ const NO_PRESENCE: Presence = {
   deviationAt: 0,
   appliedRev: -1,
   rttMs: 0,
+  health: "ok",
 };
 
 interface Barrier {
@@ -239,6 +242,12 @@ export class Room {
           });
         }
         return this.start(positionMs, peerId, "seeking", now);
+      }
+
+      case "wait": {
+        if (status !== "playing") return [];
+        const positionMs = this.clampPosition(this.positionAt(now));
+        return this.start(positionMs, peerId, "lagging", now);
       }
     }
   }
@@ -427,7 +436,7 @@ export class Room {
     });
     const waitingFor = new Set(
       [...this.members.values()]
-        .filter((m) => this.holds(m))
+        .filter((m) => this.holds(m, reason))
         .map((m) => m.peerId),
     );
     // ждать некого: ни у кого нет файла
@@ -450,7 +459,7 @@ export class Room {
     // копия: удаляем из множества, по которому идём
     for (const peerId of [...barrier.waitingFor]) {
       const m = this.members.get(peerId);
-      if (!m || !this.holds(m) || this.isReady(m)) {
+      if (!m || !this.holds(m, barrier.reason) || this.isReady(m)) {
         barrier.waitingFor.delete(peerId);
       }
     }
@@ -476,13 +485,17 @@ export class Room {
     };
   }
 
-  /** Держит ли участник старт: наблюдатель без файла комнату не держит. */
-  private holds(m: Member): boolean {
-    return (
-      m.connection === "online" &&
-      m.presence?.hasSource === true &&
-      (!this.source || this.checks.some((c) => c.peerId === m.peerId && c.ok))
-    );
+  /**
+   * Держит ли участник старт. Наблюдатель без файла и тот, чей файл
+   * не совпал с общим, комнату не держат. Кто ещё не сверил файл, держит
+   * только по просьбе «Подождать»: новичок уже грузит видео, а сверка
+   * придёт вместе с метаданными.
+   */
+  private holds(m: Member, reason: HoldReason): boolean {
+    if (m.connection !== "online" || !m.presence?.hasSource) return false;
+    if (!this.source) return true;
+    const check = this.checks.find((c) => c.peerId === m.peerId);
+    return check ? check.ok : reason === "lagging";
   }
 
   private isReady(m: Member): boolean {

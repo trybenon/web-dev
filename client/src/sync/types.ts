@@ -14,7 +14,10 @@ import type {
   RoomId,
   ServerMessage,
   SourceOffer,
+  SyncHealth,
 } from "@watch-together/shared";
+
+export type { SyncHealth };
 
 /**
  * Связь с сервером синхронизации
@@ -63,6 +66,12 @@ export interface SyncState {
   /** Есть, только пока относится к текущему состоянию воспроизведения. */
   hold: HoldView | null;
   source: SourceView;
+  /**
+   * Как идёт моя подстройка к комнате: ok, catching_up — перемотал
+   * и догоняю, failed — сдался, нужна кнопка «Синхронизироваться заново».
+   * Вне комнаты всегда ok.
+   */
+  health: SyncHealth;
 }
 
 export interface SyncError {
@@ -100,6 +109,10 @@ export interface SyncClient {
 
   /** expectedSourceRev: null — установить только в пустой комнате. */
   proposeSource(offer: SourceOffer, expectedSourceRev?: number | null): void;
+  /** Подождать отставших: комната встаёт на барьер, пока они не догрузятся. */
+  waitForPeers(): void;
+  /** «Синхронизироваться заново»: снова применить команду комнаты к плееру. */
+  resync(): void;
   /** sourceRev — номер источника, с которым сравнивали файл, а не текущий. */
   reportSourceMatch(sourceRev: number, ok: boolean | null): void;
   /**

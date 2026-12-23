@@ -54,6 +54,10 @@ export const clientExamples = {
     type: "playback:intent",
     payload: { action: "seek", positionMs: 600_000 },
   },
+  playbackIntentWait: {
+    type: "playback:intent",
+    payload: { action: "wait" },
+  },
   presenceUpdate: {
     type: "presence:update",
     payload: {
@@ -65,6 +69,7 @@ export const clientExamples = {
       deviationAt: 1_000_500,
       appliedRev: 7,
       rttMs: 48,
+      health: "ok",
     },
   },
   presenceUpdateNoSource: {
@@ -78,6 +83,7 @@ export const clientExamples = {
       deviationAt: 1_000_500,
       appliedRev: -1,
       rttMs: 95,
+      health: "ok",
     },
   },
   sourcePropose: {
@@ -141,6 +147,15 @@ export const serverExamples = {
       deadline: 1_008_000,
     },
   },
+  playbackHoldLagging: {
+    type: "playback:hold",
+    payload: {
+      rev: 9,
+      waitingFor: ["peer-petya"],
+      reason: "lagging",
+      deadline: 1_010_000,
+    },
+  },
   playbackHoldNoSource: {
     type: "playback:hold",
     payload: {
@@ -165,6 +180,7 @@ export const serverExamples = {
           deviationAt: 1_000_500,
           appliedRev: 7,
           rttMs: 30,
+          health: "ok",
         },
         {
           peerId: "peer-petya",
@@ -177,6 +193,7 @@ export const serverExamples = {
           deviationAt: 1_000_480,
           appliedRev: 7,
           rttMs: 140,
+          health: "catching_up",
         },
       ],
     },
@@ -218,7 +235,6 @@ export const invalidClientMessages: { why: string; data: unknown }[] = [
   { why: "нет конверта", data: { roomId: "k7f3q", name: "Петя" } },
   { why: "неизвестный тип", data: { type: "room:destroy", payload: {} } },
   { why: "нет payload", data: { type: "sync:ping" } },
-  { why: "нет payload", data: { type: "sync:ping" } },
   {
     why: "пустой номер запроса пропуска",
     data: { type: "media:token_request", payload: { requestId: "" } },
@@ -226,6 +242,17 @@ export const invalidClientMessages: { why: string; data: unknown }[] = [
   {
     why: "сверка без номера источника",
     data: { type: "source:matched", payload: { ok: true } },
+  },
+  {
+    why: "отчёт без состояния подстройки",
+    data: {
+      type: "presence:update",
+      payload: { ...presence, health: undefined },
+    },
+  },
+  {
+    why: "неизвестное состояние подстройки",
+    data: { type: "presence:update", payload: { ...presence, health: "lost" } },
   },
   {
     why: "серверное сообщение от клиента",

@@ -12,6 +12,7 @@ import {
 } from "@watch-together/shared";
 import type { ErrorCode, RoomId, Playback } from "@watch-together/shared";
 import type {
+  HoldView,
   PeerView,
   MediaCredentials,
   PlayerBridge,
@@ -71,6 +72,7 @@ export function createStubSyncClient(options: StubOptions = {}): SyncClient {
     playback: null,
     hold: null,
     source: EMPTY_SOURCE,
+    health: "ok",
   };
   const listeners = new Set<(state: SyncState) => void>();
   const errorListeners = new Set<(error: SyncError) => void>();
@@ -138,6 +140,7 @@ export function createStubSyncClient(options: StubOptions = {}): SyncClient {
     room: RoomView,
     prev: Playback,
     positionMs: number,
+    reason: HoldView["reason"] = "buffering",
   ): void {
     commit(room, prev, { status: "waiting", positionMs });
     const waitingRev = prev.rev + 1;
@@ -145,7 +148,7 @@ export function createStubSyncClient(options: StubOptions = {}): SyncClient {
     update({
       hold: {
         waitingFor: others.map((p) => p.peerId),
-        reason: "buffering",
+        reason,
         deadline: Date.now() + 10_000,
       },
     });
@@ -272,7 +275,17 @@ export function createStubSyncClient(options: StubOptions = {}): SyncClient {
         }
       });
     },
+    waitForPeers() {
+      inRoom((room, prev) => {
+        // как сервер: ждать отставших имеет смысл, только пока комната играет
+        if (prev.status !== "playing") return;
+        startWithHold(room, prev, positionAt(prev, Date.now()), "lagging");
+      });
+    },
 
+    resync() {
+      // у заглушки нет контура подстройки: синхронизироваться заново нечему
+    },
     proposeSource(offer, expectedSourceRev) {
       inRoom((room, prev) => {
         if (
