@@ -114,6 +114,8 @@ export interface FixedAudio {
   url: string;
   /** Плеер ушёл с этого адреса: убрать всё, что за ним стоит. */
   remove(): Promise<void>;
+  /** Сама склейка: после F5 её откроет новая страница. У копии её нет. */
+  film?: LinkedFilm;
 }
 
 function openBlob(blob: Blob, remove = async () => {}): FixedAudio {
@@ -125,6 +127,14 @@ function openBlob(blob: Blob, remove = async () => {}): FixedAudio {
       await remove();
     },
   };
+}
+
+/** Адрес готовой склейки: новой или вернувшейся после перезагрузки. */
+export async function openLinkedFilm(film: LinkedFilm): Promise<FixedAudio> {
+  if (seeksInBlob()) return { ...openBlob(joinFilm(film)), film };
+  await startFilmWorker();
+  const { url, close } = openFilm(film);
+  return { url, remove: async () => close(), film };
 }
 
 const SAMPLE_SECONDS = 3;
@@ -185,10 +195,7 @@ async function linkedVideo(
       throw new AudioFixError("needs-copy");
     }
     sampled = true;
-    const film = await link(source, options, { sequential });
-    if (!sequential) return openBlob(joinFilm(film));
-    const { url, close } = openFilm(film);
-    return { url, remove: async () => close() };
+    return await openLinkedFilm(await link(source, options, { sequential }));
   } catch (error) {
     if (!(error instanceof AudioFixError)) throw error;
     // файл не читается — копия тоже не поможет. А если звук сломался уже

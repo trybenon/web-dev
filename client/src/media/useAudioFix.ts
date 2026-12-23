@@ -71,6 +71,14 @@ export function useAudioFix() {
     }
   }
 
+  /** Готовый фильм с прошлой страницы: исправлять заново не нужно. */
+  function restore(fixed: FixedAudio): void {
+    reset();
+    ready = fixed;
+    url.value = fixed.url;
+    state.value = { status: "done" };
+  }
+
   function cancel(): void {
     const controller = running;
     if (!controller) return;
@@ -91,5 +99,14 @@ export function useAudioFix() {
 
   onScopeDispose(reset);
 
-  return { state: readonly(state), url: readonly(url), start, cancel, reset };
+  return {
+    state: readonly(state),
+    url: readonly(url),
+    /** Готовая склейка, если она есть. */
+    film: () => ready?.film ?? null,
+    start,
+    restore,
+    cancel,
+    reset,
+  };
 }

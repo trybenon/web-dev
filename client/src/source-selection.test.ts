@@ -13,6 +13,11 @@ import App from "./App.vue";
 import RoomPlayer from "./components/RoomPlayer.vue";
 import { AudioFixError, fixAudio } from "./media/audio-fix";
 import { checkFile } from "./media/check-file";
+import {
+  hasKeptFilm,
+  keepFilmOnReload,
+  takeKeptFilm,
+} from "./media/film-return";
 import { fingerprintFile } from "./media/fingerprint";
 import demoFingerprint from "./media/demo-fingerprint.json";
 import {
@@ -31,6 +36,11 @@ vi.mock("./media/check-file", () => ({
 vi.mock("./media/audio-fix", async (original) => ({
   ...(await original<typeof import("./media/audio-fix")>()),
   fixAudio: vi.fn(),
+}));
+vi.mock("./media/film-return", () => ({
+  hasKeptFilm: vi.fn(() => false),
+  keepFilmOnReload: vi.fn(() => () => {}),
+  takeKeptFilm: vi.fn(async () => null),
 }));
 vi.mock("./media/fingerprint", async (original) => ({
   ...(await original<typeof import("./media/fingerprint")>()),
@@ -265,6 +275,46 @@ describe("исправление звука", () => {
     await press();
     expect(methods()).toEqual(["link", "copy", "copy"]);
     expect(app.find(".audio-fix").exists()).toBe(false);
+  });
+
+  it("после F5 фильм возвращается уже исправленным, без проверки", async () => {
+    const file = new File(["film"], "film.mkv");
+    const fixed = {
+      blobs: {
+        head: new Blob(["h"]),
+        audio: new Blob(["a"]),
+        film: file,
+        tail: new Blob([]),
+      },
+      pieces: [["head", 0, 1] as ["head", number, number]],
+    };
+    vi.mocked(checkFile).mockClear();
+    vi.mocked(hasKeptFilm).mockReturnValueOnce(true);
+    vi.mocked(takeKeptFilm).mockResolvedValueOnce({
+      kind: "local",
+      file,
+      fixed,
+    });
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/150.0.0.0 Safari/537.36",
+    );
+    await enterRoom();
+    await metadata(60);
+
+    expect(app.get("video").attributes("src")).toMatch(/^blob:/);
+    expect(app.find(".audio-fix").exists()).toBe(false);
+    expect(checkFile).not.toHaveBeenCalled();
+    expect(app.get('.room-view-source [role="status"]').text()).toBe(
+      "Файл совпал",
+    );
+    // закроют снова — отдадим то же самое
+    const current = vi.mocked(keepFilmOnReload).mock.lastCall![0];
+    expect(current()).toEqual({ kind: "local", file, fixed });
+
+    // браузер переспросит, прежде чем закрыть страницу
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
   });
 
   it("вышли из комнаты — копия удаляется", async () => {

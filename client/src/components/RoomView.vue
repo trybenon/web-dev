@@ -16,6 +16,7 @@ import {
 } from "@watch-together/shared";
 import generatedDemoFingerprint from "../media/demo-fingerprint.json";
 import { compareFingerprints, fingerprintFile } from "../media/fingerprint";
+import { useLeaveWarning } from "../useLeaveWarning";
 import { useRoomStore } from "../useRoomStore";
 
 import RoomVoiceControls from "./RoomVoiceControls.vue";
@@ -35,6 +36,12 @@ import { formatTime } from "./format-time";
 import type { FixMethod } from "../media/audio-fix";
 import { containerIsBad, findFix, type FixOffer } from "../media/fix-offer";
 import { useAudioFix } from "../media/useAudioFix";
+import { openLinkedFilm } from "../media/audio-fix";
+import {
+  hasKeptFilm,
+  keepFilmOnReload,
+  takeKeptFilm,
+} from "../media/film-return";
 import { checkFile } from "../media/check-file";
 import { fileCheckMessage } from "../media/file-check-message";
 
@@ -70,7 +77,8 @@ watch(selectedVideo, async (selection, _, onCleanup) => {
   playerWillStall.value = false;
   fixMethod.value = "link";
 
-  if (selection?.kind !== "local") return;
+  // фильм вернулся после перезагрузки уже исправленным: проверять нечего
+  if (selection?.kind !== "local" || audioFix.url.value) return;
 
   let cancelled = false;
   onCleanup(() => {
@@ -128,9 +136,13 @@ watch(
   (status) => {
     if (status === "needs-copy") fixMethod.value = "copy";
     if (status !== "done") return;
-    ElMessage.success(
-      fixOffer.value?.reason === "container" ? "Фильм готов" : "Звук исправлен",
-    );
+    // нет предложения — фильм вернулся после F5 уже исправленным
+    if (fixOffer.value) {
+      const { reason } = fixOffer.value;
+      ElMessage.success(
+        reason === "container" ? "Фильм готов" : "Звук исправлен",
+      );
+    }
     fixOffer.value = null;
     playerWillStall.value = false;
     audioCheckMessage.value = null;
@@ -163,6 +175,36 @@ function selectFile(file: File): void {
 function selectDemo(): void {
   setSelectedVideo({ kind: "demo" });
 }
+
+/** Страницу перезагрузили: ждём фильм от прошлой, файл выбирать не просим. */
+const isReturningFilm = ref(hasKeptFilm());
+
+async function returnFilm(): Promise<void> {
+  try {
+    const kept = await takeKeptFilm();
+    const fixed =
+      kept?.kind === "local" && kept.fixed
+        ? await openLinkedFilm(kept.fixed).catch(() => null)
+        : null;
+    if (!kept || !props.room || selectedVideo.value) {
+      await fixed?.remove();
+      return;
+    }
+    if (kept.kind === "demo") return selectDemo();
+    selectFile(kept.file);
+    if (fixed) audioFix.restore(fixed);
+  } finally {
+    isReturningFilm.value = false;
+  }
+}
+
+const stopKeeping = keepFilmOnReload(() => {
+  const selection = selectedVideo.value;
+  if (!props.room || !selection) return null;
+  return selection.kind === "demo"
+    ? { kind: "demo" }
+    : { kind: "local", file: selection.file, fixed: audioFix.film() };
+});
 
 watch(
   selectedVideo,
@@ -497,17 +539,21 @@ async function copyInvite(): Promise<void> {
   }
 }
 
+useLeaveWarning(() => !!props.room && !!selectedVideo.value);
+
 watch(
   () => props.room?.roomId,
   (roomId, previousRoomId) => {
     if (roomId !== previousRoomId) {
       settingsOpen.value = false;
       setSelectedVideo(null);
+      if (roomId && isReturningFilm.value) void returnFilm();
     }
   },
 );
 
 onBeforeUnmount(() => {
+  stopKeeping();
   setSelectedVideo(null);
 });
 </script>
@@ -522,8 +568,11 @@ onBeforeUnmount(() => {
         class="room-view-screen"
         :class="{ 'room-view-screen-empty': !videoUrl }"
       >
+        <p v-if="room && isReturningFilm && !videoUrl" role="status">
+          Возвращаем фильм…
+        </p>
         <RoomVideoSelection
-          v-if="room && !videoUrl"
+          v-else-if="room && !videoUrl"
           @select-file="selectFile"
           @select-demo="selectDemo"
         />

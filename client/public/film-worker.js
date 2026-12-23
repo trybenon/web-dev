@@ -5,9 +5,12 @@
  * Зачем: Firefox и Safari не умеют перематывать файл, собранный из кусков,
  * если отдать его через URL.createObjectURL. Подробно — decisions.md, 6.3.
  *
- * Воркер ничего не хранит и файлов не читает, байты просит у страницы
- * (film-url.ts). Поэтому браузер может остановить его в любой момент:
- * новый экземпляр продолжит с того же места.
+ * Во время просмотра воркер ничего не хранит и файлов не читает, байты просит
+ * у страницы (film-url.ts). Поэтому браузер может остановить его в любой
+ * момент: новый экземпляр продолжит с того же места.
+ *
+ * Вторая работа — пронести фильм через перезагрузку страницы (film-return.ts):
+ * старая страница отдаёт его, закрываясь, новая через секунду забирает.
  */
 
 /**
@@ -21,10 +24,29 @@ self.addEventListener("activate", (event) =>
   event.waitUntil(self.clients.claim()),
 );
 
+/** Фильмы между двумя страницами. Это ссылки на файлы, а не их содержимое. */
+const kept = new Map();
+/** Сервер держит место в комнате столько же. */
+const KEEP_MS = 30_000;
+
 self.addEventListener("message", (event) => {
-  // после Ctrl+Shift+R страница открывается без воркера и просит её взять.
-  // Остальные сообщения нужны, только чтобы браузер не усыплял воркер
-  if (event.data === "claim") event.waitUntil(self.clients.claim());
+  const { type, id, film } = event.data;
+  if (type === "film-keep") {
+    kept.set(id, film);
+    // waitUntil не даёт браузеру остановить воркер, пока фильм не забрали
+    event.waitUntil(
+      new Promise((resolve) => setTimeout(resolve, KEEP_MS)).then(() =>
+        kept.delete(id),
+      ),
+    );
+  } else if (type === "film-take") {
+    event.ports[0].postMessage(kept.get(id) ?? null);
+    kept.delete(id);
+  } else if (event.data === "claim") {
+    // после Ctrl+Shift+R страница открывается без воркера и просит её взять.
+    // Остальные сообщения нужны, только чтобы браузер не усыплял воркер
+    event.waitUntil(self.clients.claim());
+  }
 });
 
 self.addEventListener("fetch", (event) => {
