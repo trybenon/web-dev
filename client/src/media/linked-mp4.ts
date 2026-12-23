@@ -22,7 +22,7 @@ import {
   type Box,
 } from "./mp4-boxes";
 
-const MDAT_HEADER_BYTES = 16;
+export const MDAT_HEADER_BYTES = 16;
 /** Коробки, внутри которых только другие коробки. */
 const CONTAINERS: ReadonlySet<string> = new Set([
   "trak",
@@ -31,7 +31,7 @@ const CONTAINERS: ReadonlySet<string> = new Set([
   "stbl",
 ]);
 
-function joinBytes(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
+export function joinBytes(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
   const joined = new Uint8Array(
     parts.reduce((total, part) => total + part.length, 0),
   );
@@ -87,18 +87,25 @@ function contains(box: Box, type: string): boolean {
   );
 }
 
+/** Места кадров, которые остаются в исходном файле. */
+export interface FilmFrames {
+  video: FramePlace[];
+  /** Нет — звук новый и лежит в заготовке. */
+  audio?: FramePlace[];
+}
+
 /**
- * Начало склейки: всё, что идёт перед исходным файлом, кроме самого mp4.
- * Итоговый файл: new Blob([linkVideo(…), mp4, исходный файл]).
+ * Начало склейки: всё, что идёт перед исходным файлом, кроме самой заготовки.
+ * Итоговый файл: [linkFrames(…), mp4, исходный файл].
  *
- * @param mp4 готовый звук и видеодорожка-заготовка: времена кадров верные,
- *   а вместо самих кадров пустышки
+ * @param mp4 заготовка: времена кадров верные, а вместо кадров, которые
+ *   остаются в исходном файле, пустышки
  * @param frames где лежат настоящие кадры, считая от начала исходного файла
  * @param sourceBytes сколько байт идёт после mp4
  */
-export function linkVideo(
+export function linkFrames(
   mp4: Uint8Array,
-  frames: FramePlace[],
+  frames: FilmFrames,
   sourceBytes: number,
 ): Uint8Array<ArrayBuffer> {
   const boxes = readBoxes(mp4);
@@ -107,13 +114,13 @@ export function linkVideo(
 
   const buildMoov = (mp4Start: number) => {
     const sourceStart = mp4Start + mp4.length;
-    const videoLeaf = (leaf: Box) => {
+    const linked = (places: FramePlace[]) => (leaf: Box) => {
       switch (leaf.type) {
         case "stsz":
           return makeTable(
             "stsz",
             [0, 0],
-            frames.map((frame) => frame.size),
+            places.map((frame) => frame.size),
             4,
           );
         // каждый кадр — отдельный кусок со своим адресом
@@ -124,14 +131,14 @@ export function linkVideo(
           return makeTable(
             "co64",
             [0],
-            frames.map((frame) => sourceStart + frame.offset),
+            places.map((frame) => sourceStart + frame.offset),
             8,
           );
         default:
           return leaf.bytes;
       }
     };
-    const audioLeaf = (leaf: Box) =>
+    const moved = (leaf: Box) =>
       leaf.type === "stco" || leaf.type === "co64"
         ? makeTable(
             "co64",
@@ -143,9 +150,10 @@ export function linkVideo(
 
     return makeBox(
       "moov",
-      ...tracks.map((box) =>
-        rebuild(box, contains(box, "vmhd") ? videoLeaf : audioLeaf),
-      ),
+      ...tracks.map((box) => {
+        if (contains(box, "vmhd")) return rebuild(box, linked(frames.video));
+        return rebuild(box, frames.audio ? linked(frames.audio) : moved);
+      }),
     );
   };
 

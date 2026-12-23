@@ -80,7 +80,17 @@ function mediaElementRoute() {
   const context = Object.assign(new EventTarget(), {
     destination: {},
     createMediaStreamDestination: () => streamOutput,
-    createGain: () => ({ connect, disconnect: vi.fn() }),
+    createGain: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+    // к выходу подключён ограничитель, а не сам микшер
+    createDynamicsCompressor: () => ({
+      threshold: {},
+      knee: {},
+      ratio: {},
+      attack: {},
+      release: {},
+      connect,
+      disconnect: vi.fn(),
+    }),
   });
   return {
     context: asContext(context),

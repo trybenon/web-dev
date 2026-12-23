@@ -147,6 +147,22 @@ describe("createSyncClient", () => {
     expect(errors).toEqual(["room_full"]);
   });
 
+  it("место в комнате — слушателям onSession, возвращение — с токеном", () => {
+    const session = { roomId: "r1", name: "Аня", token: "t1" };
+    const seen: unknown[] = [];
+    const off = client.onSession((value) => seen.push(value));
+    fromWorker({ type: "session", session });
+    off();
+    fromWorker({ type: "session", session: null });
+    expect(seen).toEqual([session]);
+
+    toWorker.length = 0;
+    client.joinRoom("r1", "Аня", "t1");
+    expect(toWorker).toEqual([
+      { type: "joinRoom", roomId: "r1", name: "Аня", sessionToken: "t1" },
+    ]);
+  });
+
   it("передаёт комнату и условие первого выбора вместе с результатом сверки", () => {
     fromWorker({ type: "state", state: roomState });
     client.proposeSource(serverExamples.sourceState.payload.source, null);

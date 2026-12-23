@@ -1,6 +1,9 @@
 import type { PlaybackProbe } from "./probe-playback";
 import type { Verdict } from "./verdict";
 
+export const SEEK_BROKEN_TEXT =
+  "Firefox на Mac зависает, если перемотать это видео: ошибка в самом браузере. Лучше откройте комнату в Chrome или Safari.";
+
 export function fileCheckMessage(prediction: Verdict, probe: PlaybackProbe) {
   // живая проба важнее прогноза: прогноз не знает, например, контейнер MOV
   if (probe === "audio-detected") {

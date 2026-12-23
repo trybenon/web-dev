@@ -7,6 +7,12 @@
   margin: 0;
   padding: 0;
   list-style: none;
+
+  /* 400px — остальные настройки: без предела список растянул бы страницу,
+     и кнопки комнаты уехали бы за край экрана */
+  max-height: max(160px, calc(100svh - 400px));
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .participant-list-row {

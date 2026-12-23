@@ -8,6 +8,7 @@
 import {
   SyncRequestError,
   type MediaCredentials,
+  type RoomSession,
   type SyncClient,
   type SyncError,
   type SyncState,
@@ -95,6 +96,7 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
   let disposed = false;
   const listeners = new Set<(state: SyncState) => void>();
   const errorListeners = new Set<(error: SyncError) => void>();
+  const sessionListeners = new Set<(session: RoomSession | null) => void>();
   let onCommand: ((command: PlayerCommand) => void) | null = null;
 
   /** Запросы пропуска, которые ждут ответа, по requestId. */
@@ -126,6 +128,9 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
         return;
       case "error":
         for (const listener of errorListeners) listener(message.error);
+        return;
+      case "session":
+        for (const listener of sessionListeners) listener(message.session);
         return;
       case "clock:ping":
         // отвечаем сразу: в t1 — наше время приёма
@@ -167,7 +172,19 @@ export function createSyncClient(options: SyncClientOptions = {}): SyncClient {
       };
     },
     createRoom: (name) => send({ type: "createRoom", name }),
-    joinRoom: (roomId, name) => send({ type: "joinRoom", roomId, name }),
+    joinRoom: (roomId, name, sessionToken) =>
+      send({
+        type: "joinRoom",
+        roomId,
+        name,
+        ...(sessionToken ? { sessionToken } : {}),
+      }),
+    onSession(listener) {
+      sessionListeners.add(listener);
+      return () => {
+        sessionListeners.delete(listener);
+      };
+    },
     leaveRoom: () => send({ type: "leaveRoom" }),
     play: () =>
       send({

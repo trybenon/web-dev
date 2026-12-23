@@ -11,6 +11,7 @@ export type {
   MediaCredentials,
   PeerView,
   PlayerBridge,
+  RoomSession,
   RoomView,
   SourceView,
   SyncClient,

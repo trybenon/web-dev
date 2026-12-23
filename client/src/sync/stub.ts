@@ -217,7 +217,7 @@ export function createStubSyncClient(options: StubOptions = {}): SyncClient {
           return;
         }
         if (roomId === STUB_ROOM_IDS.full) {
-          fail("room_full", "В комнате уже 4 участника");
+          fail("room_full", "В комнате нет свободных мест");
           return;
         }
         update({
@@ -232,6 +232,9 @@ export function createStubSyncClient(options: StubOptions = {}): SyncClient {
         });
       });
     },
+
+    // у заглушки нет сервера, который держал бы место: возвращаться некуда
+    onSession: () => () => {},
 
     leaveRoom() {
       send(() => {

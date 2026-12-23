@@ -1,3 +1,4 @@
+import { LIMITS } from "@watch-together/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   RoomServiceClient,
@@ -51,7 +52,7 @@ describe("LiveKitMedia", () => {
     expect(claims.video?.roomAdmin).toBeUndefined();
     expect(claims.video?.roomCreate).toBeUndefined();
     expect(claims.video?.roomRecord).toBeUndefined();
-    expect(claims.roomConfig?.maxParticipants).toBe(4);
+    expect(claims.roomConfig?.maxParticipants).toBe(LIMITS.maxPeers);
   });
 
   it("медиакомната живёт минуту без входа и минуту после ухода последнего", async () => {

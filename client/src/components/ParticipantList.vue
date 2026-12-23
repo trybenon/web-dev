@@ -41,7 +41,7 @@ const participants = computed(() =>
     );
     let sourceStatus: string | null = null;
     if (props.source?.source) {
-      sourceStatus = "Ещё не сверял";
+      sourceStatus = "Файл ещё не готов";
       if (check) sourceStatus = check.ok ? "Файл совпал" : "Другой файл";
     }
     return {
@@ -63,7 +63,7 @@ const participants = computed(() =>
 </script>
 
 <template>
-  <h2 class="participant-list-title">Участники</h2>
+  <h2 class="participant-list-title">Участники: {{ peers.length }}</h2>
 
   <ul class="participant-list">
     <li

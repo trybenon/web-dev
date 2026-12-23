@@ -77,7 +77,9 @@ class FakeVideo implements BridgeVideo {
 
   play(): Promise<void> {
     this.plays += 1;
-    if (this.blocked) return Promise.reject(new Error("NotAllowedError"));
+    if (this.blocked) {
+      return Promise.reject(new DOMException("", "NotAllowedError"));
+    }
     this.paused = false;
     return Promise.resolve();
   }
@@ -122,6 +124,7 @@ const lastReport = (): MediaReport => reports()[reports().length - 1];
 const count = (type: ToWorker["type"]) =>
   toWorker.filter((m) => m.type === type).length;
 
+const onBlocked = vi.fn();
 beforeEach(() => {
   vi.useFakeTimers({
     toFake: [
@@ -141,7 +144,8 @@ beforeEach(() => {
   };
   client = createSyncClient({ url: "ws://test/ws", startWorker: () => port });
   video = new FakeVideo();
-  bridge = createPlayerBridge(client, video);
+  onBlocked.mockClear();
+  bridge = createPlayerBridge(client, video, onBlocked);
 });
 
 afterEach(() => {
@@ -168,6 +172,20 @@ describe("createPlayerBridge", () => {
       hasSource: true,
       positionMs: 0,
     });
+  });
+
+  it("локальный фильм готов весь, даже если buffered обрывается", () => {
+    // так отвечает Firefox на MKV в 27 ГБ: 609 секунд из 9216
+    video.buffered = { length: 1, start: () => 0, end: () => 609 };
+    video.currentTime = 3_685;
+    Object.defineProperty(video, "duration", { value: 9_216 });
+    video.emit("seeked");
+    expect(lastReport().bufferedAheadMs).toBe(5_531_000);
+
+    // видео по ссылке грузится из сети: тут верим buffered
+    video.currentSrc = "https://example.com/film.mp4";
+    video.emit("seeked");
+    expect(lastReport().bufferedAheadMs).toBe(0);
   });
 
   it("пауза: останавливает, встаёт на позицию и подтверждает", () => {
@@ -292,6 +310,8 @@ describe("createPlayerBridge", () => {
     });
     await Promise.resolve();
     expect(video.paused).toBe(true);
+    // интерфейс покажет «Продолжить просмотр»
+    expect(onBlocked.mock.calls).toEqual([[true]]);
     video.blocked = false;
     await bridge.unlock();
     expect(video.plays).toBe(2); // play() внутри клика…

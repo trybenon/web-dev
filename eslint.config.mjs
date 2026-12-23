@@ -30,6 +30,12 @@ export default defineConfig([
     },
   },
   {
+    files: ["client/public/**/*.js"],
+    languageOptions: {
+      globals: globals.serviceworker,
+    },
+  },
+  {
     files: [
       "server/**/*.{js,ts}",
       "scripts/**/*.{js,mjs,cjs,ts,mts}",

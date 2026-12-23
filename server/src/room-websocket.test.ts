@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import {
+  LIMITS,
   parseServerMessage,
   type ClientMessage,
   type ServerMessage,
@@ -166,9 +167,9 @@ describe("Rooms through the WebSocket gateway", () => {
     expect((await client.take("room:state")).payload.peers).toHaveLength(1);
   });
 
-  it("accepts four participants and rejects the fifth over the network", async () => {
+  it("fills the room and rejects an extra participant over the network", async () => {
     const first = await create();
-    for (let i = 2; i <= 4; i++) {
+    for (let i = 2; i <= LIMITS.maxPeers; i++) {
       const client = await connect();
       client.send({
         type: "room:join",
@@ -176,13 +177,13 @@ describe("Rooms through the WebSocket gateway", () => {
       });
       expect((await client.take("room:state")).payload.peers).toHaveLength(i);
     }
-    const fifth = await connect();
-    fifth.send({
+    const extra = await connect();
+    extra.send({
       type: "room:join",
-      payload: { roomId: first.state.roomId, name: "Fifth" },
+      payload: { roomId: first.state.roomId, name: "Extra" },
     });
-    expect((await fifth.take("error")).payload.code).toBe("room_full");
-    expect(fifth.socket.readyState).toBe(WebSocket.OPEN);
+    expect((await extra.take("error")).payload.code).toBe("room_full");
+    expect(extra.socket.readyState).toBe(WebSocket.OPEN);
   });
 
   it("restores the same participant after the socket closes", async () => {

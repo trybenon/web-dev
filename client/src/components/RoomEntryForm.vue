@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { NameSchema, RoomIdSchema } from "@watch-together/shared";
+import { LIMITS, NameSchema, RoomIdSchema } from "@watch-together/shared";
 import { computed, ref } from "vue";
 import { useRoomStore } from "../useRoomStore.ts";
 
+const props = defineProps<{
+  /** Имя из прошлого входа, если страницу перезагрузили. */
+  initialName?: string;
+  /** Возвращались в комнату, а её уже закрыли. */
+  roomGone?: boolean;
+}>();
 const roomStore = useRoomStore();
-const name = ref("");
+const name = ref(props.initialName ?? "");
 const roomId = new URLSearchParams(window.location.search).get("room");
 const validRoomId = roomId === null || RoomIdSchema.safeParse(roomId).success;
 const parsedName = computed(() => NameSchema.safeParse(name.value));
@@ -22,9 +28,11 @@ const errorText = computed(() => {
 
   switch (error.code) {
     case "room_not_found":
-      return "Комната не найдена. Проверьте ссылку.";
+      return props.roomGone
+        ? "Комната, в которой вы были, уже закрыта."
+        : "Комната не найдена. Проверьте ссылку.";
     case "room_full":
-      return "Комната заполнена. В ней уже четыре участника.";
+      return `Комната заполнена: в ней помещается ${LIMITS.maxPeers} человек.`;
     case "rate_limited":
       return "Слишком много попыток. Попробуйте чуть позже.";
     default:

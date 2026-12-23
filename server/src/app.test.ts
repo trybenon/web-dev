@@ -19,6 +19,8 @@ beforeAll(async () => {
 
   const indexPath = join(temporaryDirectory, "index.html");
   await writeFile(indexPath, html);
+  await writeFile(join(temporaryDirectory, "film-worker.js"), javascript);
+  await writeFile(join(temporaryDirectory, "secret.js"), javascript);
   const assetsDirectory = join(temporaryDirectory, "assets");
 
   const mediaDirectory = join(temporaryDirectory, "media");
@@ -88,6 +90,14 @@ describe("HTTP server", () => {
     const content = new Uint8Array(await response.arrayBuffer());
 
     expect(Array.from(content)).toEqual([0, 127, 255]);
+  });
+  it("отдаёт Service Worker из корня, а прочие файлы оттуда нет", async () => {
+    const worker = await fetch(`${baseUrl}/film-worker.js`);
+    expect(worker.status).toBe(200);
+    // с другим типом браузер откажется его запускать
+    expect(worker.headers.get("content-type")).toContain("text/javascript");
+    expect(await worker.text()).toBe(javascript);
+    expect((await fetch(`${baseUrl}/secret.js`)).status).toBe(404);
   });
   it("returns 404 when the client build is missing", async () => {
     const indexPath = join(temporaryDirectory, "index.html");

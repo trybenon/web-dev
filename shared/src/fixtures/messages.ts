@@ -215,7 +215,7 @@ export const serverExamples = {
   },
   error: {
     type: "error",
-    payload: { code: "room_full", message: "В комнате уже 4 участника" },
+    payload: { code: "room_full", message: "В комнате нет свободных мест" },
   },
   errorForRequest: {
     type: "error",

@@ -99,6 +99,21 @@ test("touch playback, rotation, settings and local file selection", async ({
   await button("Свернуть полноэкранный режим").tap();
   expect(await video.boundingBox()).toEqual(before);
 
+  await button("Открыть чат").tap();
+  const chat = page.getByRole("dialog", { name: "Текстовый чат" });
+  const message = chat.getByRole("textbox", { name: "Сообщение" });
+  await expect(message).toBeVisible();
+  await expect(message).toHaveCSS("min-height", "44px");
+  await expectNoOverflow(page);
+  expect(await video.boundingBox()).toEqual(before);
+  await message.fill("Черновик");
+  await chat.getByRole("button", { name: "Закрыть чат" }).tap();
+  await expect(chat).toBeHidden();
+  await button("Открыть чат").tap();
+  await expect(message).toHaveValue("Черновик");
+  await chat.getByRole("button", { name: "Закрыть чат" }).tap();
+  await expect(chat).toBeHidden();
+
   await button("Настройки").tap();
   const drawer = page.getByRole("dialog", { name: "Настройки комнаты" });
   await expect(

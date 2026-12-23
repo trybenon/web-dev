@@ -30,8 +30,9 @@ function deferred(): typeof answer {
   return { promise, resolve, reject };
 }
 
+const track = { number: 1, keepAudio: false };
 const copy = () => ({
-  file: new File(["копия"], "copy.mp4"),
+  url: "blob:fixed",
   remove: vi.fn(async () => {}),
 });
 const options = () => vi.mocked(fixAudio).mock.lastCall![1];
@@ -39,8 +40,6 @@ const options = () => vi.mocked(fixAudio).mock.lastCall![1];
 beforeEach(() => {
   answer = deferred();
   vi.mocked(fixAudio).mockReset().mockReturnValue(answer.promise);
-  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:fixed");
-  vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
   scope = effectScope();
   fix = scope.run(useAudioFix)!;
 });
@@ -51,12 +50,13 @@ afterEach(() => {
 });
 
 describe("useAudioFix", () => {
-  it("прогресс, затем адрес копии; второй запуск, пока идёт первый, не нужен", async () => {
-    void fix.start(film, 1, "link");
-    void fix.start(film, 1, "link");
+  it("прогресс, затем адрес фильма; второй запуск, пока идёт первый, не нужен", async () => {
+    void fix.start(film, track, "link");
+    void fix.start(film, track, "link");
     expect(fixAudio).toHaveBeenCalledOnce();
     options().onProgress(0.5);
     expect(fix.state.value).toEqual({ status: "running", progress: 0.5 });
+    expect(options()).toMatchObject({ trackNumber: 1, keepAudio: false });
 
     answer.resolve(copy());
     await vi.waitFor(() => expect(fix.state.value.status).toBe("done"));
@@ -64,7 +64,7 @@ describe("useAudioFix", () => {
   });
 
   it("отмена сразу возвращает кнопку, поздний прогресс её не сбивает", async () => {
-    void fix.start(film, 1, "link");
+    void fix.start(film, track, "link");
     const { signal, onProgress } = options();
     fix.cancel();
     expect(signal.aborted).toBe(true);
@@ -75,7 +75,7 @@ describe("useAudioFix", () => {
   });
 
   it("копия пришла уже после отмены — удаляем, а не показываем", async () => {
-    void fix.start(film, 1, "link");
+    void fix.start(film, track, "link");
     fix.cancel();
     const late = copy();
     answer.resolve(late);
@@ -84,7 +84,7 @@ describe("useAudioFix", () => {
   });
 
   it("ошибка показывает свой текст, и можно повторить", async () => {
-    void fix.start(film, 1, "link");
+    void fix.start(film, track, "link");
     const error = new AudioFixError("no-space");
     answer.reject(error);
     await vi.waitFor(() =>
@@ -93,12 +93,12 @@ describe("useAudioFix", () => {
         message: error.message,
       }),
     );
-    void fix.start(film, 1, "link");
+    void fix.start(film, track, "link");
     expect(fixAudio).toHaveBeenCalledTimes(2);
   });
 
   it("склейка не вышла — ждём согласия, копия идёт отдельным запуском", async () => {
-    void fix.start(film, 1, "link");
+    void fix.start(film, track, "link");
     const error = new AudioFixError("needs-copy");
     answer.reject(error);
     await vi.waitFor(() =>
@@ -108,18 +108,17 @@ describe("useAudioFix", () => {
       }),
     );
     expect(fixAudio).toHaveBeenCalledOnce();
-    void fix.start(film, 1, "copy");
+    void fix.start(film, track, "copy");
     expect(options().method).toBe("copy");
   });
 
-  it("сменили фильм — адрес убран сразу, файл удалён после смены", async () => {
+  it("сменили фильм — адрес убран сразу, остальное после смены", async () => {
     const ready = copy();
     answer.resolve(ready);
-    await fix.start(film, 1, "link");
+    await fix.start(film, track, "link");
     fix.reset();
     expect(fix.url.value).toBeNull();
     expect(ready.remove).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(ready.remove).toHaveBeenCalledOnce());
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:fixed");
   });
 });

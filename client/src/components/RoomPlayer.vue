@@ -12,7 +12,9 @@ import { captureException } from "@sentry/vue";
 import { positionAt, type PlayerBridge } from "../sync";
 import { useRoomStore } from "../useRoomStore";
 import SyncActions from "./SyncActions.vue";
+import { formatTime } from "./format-time";
 import { useMovieOutput } from "../audio/useMovieOutput";
+import { useVoiceStore } from "../livekit/voice";
 import { useDuckedMovieVolume } from "../audio/ducking";
 import playIcon from "../assets/room/playIcon.svg";
 import pauseIcon from "../assets/room/pauseIcon.svg";
@@ -461,16 +463,22 @@ function handleSpace(event: KeyboardEvent): void {
   }
 }
 
-function formatTime(seconds: number): string {
-  const whole = Math.floor(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
-
 let bridge: PlayerBridge | undefined;
+/** После F5 браузер может не дать включить звук, пока человек не кликнул. */
+const playBlocked = ref(false);
+const voice = useVoiceStore();
+
+function continueWatching(): void {
+  playBlocked.value = false;
+  unlockPlayer();
+  if (!voice.soundEnabled) void voice.enableSound();
+}
 
 function attachPlayer(): void {
   if (video.value && !bridge) {
-    bridge = roomStore.attachPlayer(video.value);
+    bridge = roomStore.attachPlayer(video.value, (blocked) => {
+      playBlocked.value = blocked;
+    });
     bridge.setEnabled?.(props.synchronizationEnabled !== false);
   }
 }
@@ -697,6 +705,19 @@ defineExpose({ unlockPlayer });
       </p>
     </div>
     <slot name="confirmation" />
+    <button
+      v-if="
+        src &&
+        playBlocked &&
+        !interactionBlocked &&
+        playback?.status === 'playing'
+      "
+      type="button"
+      class="room-view-continue"
+      @click="continueWatching"
+    >
+      Продолжить просмотр
+    </button>
   </div>
 </template>
 

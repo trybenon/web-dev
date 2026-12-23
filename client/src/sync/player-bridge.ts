@@ -92,6 +92,8 @@ type PlayCommand = Extract<PlayerCommand, { kind: "play" }>;
 export function createPlayerBridge(
   client: SyncClient,
   video: BridgeVideo,
+  /** Браузер не дал запустить видео со звуком без клика; false — уже играет. */
+  onBlocked: (blocked: boolean) => void = () => undefined,
 ): PlayerBridge {
   const channel = playerChannel(client);
   if (!channel) {
@@ -151,9 +153,16 @@ export function createPlayerBridge(
       if (video.playbackRate !== command.rate) {
         video.playbackRate = command.rate;
       }
-      video.play().catch(() => {
-        // автозапуск запрещён до клика: интерфейс вызовет unlock()
-      });
+      video.play().then(
+        () => onBlocked(false),
+        (error: unknown) => {
+          // автозапуск запрещён до клика: интерфейс вызовет unlock().
+          // Другие отказы — это пауза или новый файл посреди запуска
+          if (error instanceof Error && error.name === "NotAllowedError") {
+            onBlocked(true);
+          }
+        },
+      );
     } else {
       // уже играет (снимок после переподключения): поправляем только большой разрыв
       seekIfFar(
@@ -218,14 +227,25 @@ export function createPlayerBridge(
     return stalled ? "buffering" : "playing";
   }
 
-  function report(): void {
-    const ranges: Array<[number, number]> = [];
-    for (let i = 0; i < video.buffered.length; i++) {
-      ranges.push([video.buffered.start(i), video.buffered.end(i)]);
+  /** Отрезки видео, готовые к показу, в секундах. */
+  function readyRanges(): Array<[number, number]> {
+    const { currentSrc, duration, buffered } = video;
+    // локальный файл уже весь на диске, загружать нечего. А Firefox у большого
+    // MKV показывает в buffered только начало фильма, и комната ждала бы зря
+    if (currentSrc.startsWith("blob:") && Number.isFinite(duration)) {
+      return [[0, duration!]];
     }
+    const ranges: Array<[number, number]> = [];
+    for (let i = 0; i < buffered.length; i++) {
+      ranges.push([buffered.start(i), buffered.end(i)]);
+    }
+    return ranges;
+  }
+
+  function report(): void {
     port.report({
       readyState: video.readyState,
-      bufferedAheadMs: bufferedAheadMs(ranges, video.currentTime),
+      bufferedAheadMs: bufferedAheadMs(readyRanges(), video.currentTime),
       playerState: playerState(),
       hasSource: hasSource(),
       ended: video.ended ?? false,
