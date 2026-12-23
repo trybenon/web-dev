@@ -14,6 +14,7 @@ import { useRoomStore } from "../useRoomStore";
 import SyncActions from "./SyncActions.vue";
 import { formatTime } from "./format-time";
 import { useMovieOutput } from "../audio/useMovieOutput";
+import { useVoiceStore } from "../livekit/voice";
 import { useDuckedMovieVolume } from "../audio/ducking";
 import playIcon from "../assets/room/playIcon.svg";
 import pauseIcon from "../assets/room/pauseIcon.svg";
@@ -439,10 +440,21 @@ function handleSpace(event: KeyboardEvent): void {
 }
 
 let bridge: PlayerBridge | undefined;
+/** После F5 браузер может не дать включить звук, пока человек не кликнул. */
+const playBlocked = ref(false);
+const voice = useVoiceStore();
+
+function continueWatching(): void {
+  playBlocked.value = false;
+  unlockPlayer();
+  if (!voice.soundEnabled) void voice.enableSound();
+}
 
 function attachPlayer(): void {
   if (video.value && !bridge) {
-    bridge = roomStore.attachPlayer(video.value);
+    bridge = roomStore.attachPlayer(video.value, (blocked) => {
+      playBlocked.value = blocked;
+    });
     bridge.setEnabled?.(props.synchronizationEnabled !== false);
   }
 }
@@ -652,6 +664,19 @@ defineExpose({ unlockPlayer });
         · до {{ secondsLeft }} с
       </span>
     </p>
+    <button
+      v-if="
+        src &&
+        playBlocked &&
+        !interactionBlocked &&
+        playback?.status === 'playing'
+      "
+      type="button"
+      class="room-view-continue"
+      @click="continueWatching"
+    >
+      Продолжить просмотр
+    </button>
     <SyncActions
       v-if="room && src && synchronizationEnabled !== false"
       :room="room"

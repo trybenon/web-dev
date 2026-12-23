@@ -92,6 +92,8 @@ type PlayCommand = Extract<PlayerCommand, { kind: "play" }>;
 export function createPlayerBridge(
   client: SyncClient,
   video: BridgeVideo,
+  /** Браузер не дал запустить видео со звуком без клика; false — уже играет. */
+  onBlocked: (blocked: boolean) => void = () => undefined,
 ): PlayerBridge {
   const channel = playerChannel(client);
   if (!channel) {
@@ -151,9 +153,16 @@ export function createPlayerBridge(
       if (video.playbackRate !== command.rate) {
         video.playbackRate = command.rate;
       }
-      video.play().catch(() => {
-        // автозапуск запрещён до клика: интерфейс вызовет unlock()
-      });
+      video.play().then(
+        () => onBlocked(false),
+        (error: unknown) => {
+          // автозапуск запрещён до клика: интерфейс вызовет unlock().
+          // Другие отказы — это пауза или новый файл посреди запуска
+          if (error instanceof Error && error.name === "NotAllowedError") {
+            onBlocked(true);
+          }
+        },
+      );
     } else {
       // уже играет (снимок после переподключения): поправляем только большой разрыв
       seekIfFar(

@@ -230,6 +230,29 @@ describe("SyncEngine: соединение", () => {
     expect(state().connection).toBe("online");
   });
 
+  it("после F5 входим с сохранённым токеном, а после выхода забываем его", () => {
+    const sessions = () =>
+      posted.flatMap((m) => (m.type === "session" ? [m.session] : []));
+    connect();
+    engine.handle({
+      type: "joinRoom",
+      roomId: "k7f3q",
+      name: "Петя",
+      sessionToken: "s-old",
+    });
+    expect(socket().ofType("room:join")[0]?.payload).toEqual({
+      roomId: "k7f3q",
+      name: "Петя",
+      sessionToken: "s-old",
+    });
+    socket().receive(serverExamples.roomState);
+    expect(sessions()).toEqual([
+      { roomId: "k7f3q", name: "Петя", token: "s-9f2c1e7a" },
+    ]);
+    engine.handle({ type: "leaveRoom" });
+    expect(sessions().at(-1)).toBeNull();
+  });
+
   it("паузы между попытками растут до 10 секунд", () => {
     connect();
     const delays: number[] = [];

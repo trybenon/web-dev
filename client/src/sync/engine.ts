@@ -184,7 +184,13 @@ export class SyncEngine {
       case "joinRoom":
         this.enter({
           type: "room:join",
-          payload: { roomId: message.roomId, name: message.name },
+          payload: {
+            roomId: message.roomId,
+            name: message.name,
+            ...(message.sessionToken
+              ? { sessionToken: message.sessionToken }
+              : {}),
+          },
         });
         return;
       case "leaveRoom":
@@ -382,6 +388,7 @@ export class SyncEngine {
     }
     if (code === CLOSE_REPLACED) {
       // с этим токеном вошли из другого места: возвращаться некуда
+      this.post({ type: "session", session: null });
       this.shutDown();
       return;
     }
@@ -551,6 +558,14 @@ export class SyncEngine {
     this.myName =
       payload.peers.find((p) => p.peerId === payload.you)?.name ?? this.myName;
     this.sessionToken = payload.sessionToken;
+    this.post({
+      type: "session",
+      session: {
+        roomId: payload.roomId,
+        name: this.myName,
+        token: payload.sessionToken,
+      },
+    });
     if (!sameRoom) this.appliedRev = -1;
     this.playback = payload.playback;
     if (this.hold?.rev !== payload.playback.rev) this.hold = null;
@@ -685,6 +700,7 @@ export class SyncEngine {
     this.queuedIntents = [];
     this.room = null;
     this.sessionToken = null;
+    this.post({ type: "session", session: null });
     this.entryPending = false;
     this.entryMessage = null;
     this.rejoining = false;

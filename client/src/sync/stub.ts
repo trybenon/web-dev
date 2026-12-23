@@ -233,6 +233,9 @@ export function createStubSyncClient(options: StubOptions = {}): SyncClient {
       });
     },
 
+    // у заглушки нет сервера, который держал бы место: возвращаться некуда
+    onSession: () => () => {},
+
     leaveRoom() {
       send(() => {
         if (!state.room) return;
