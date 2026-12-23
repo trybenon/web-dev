@@ -909,7 +909,7 @@ onBeforeUnmount(() => {
       <RoomChat
         v-show="chatOpen"
         :open="chatOpen"
-        :closable="mobile"
+        closable
         :peers="room.peers"
         @close="sidePanel = null"
       />

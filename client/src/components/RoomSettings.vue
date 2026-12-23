@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { RoomView, SourceView } from "../sync";
+import RoomPanelClose from "./RoomPanelClose.vue";
 import ParticipantList from "./ParticipantList.vue";
 import AudioDeviceSettings from "./AudioDeviceSettings.vue";
 import VolumeControl from "./VolumeControl.vue";
@@ -35,22 +36,7 @@ function commitVolume(value: number | number[]): void {
 
 <template>
   <aside class="room-settings" aria-label="Настройки комнаты">
-    <el-button
-      class="room-settings-close"
-      text
-      aria-label="Закрыть настройки"
-      @click="emit('close')"
-    >
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-        <path
-          d="M3.5 3.5l9 9m0-9l-9 9"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-        />
-      </svg>
-    </el-button>
+    <RoomPanelClose label="Закрыть настройки" @close="emit('close')" />
 
     <ParticipantList :peers="room.peers" :you="room.you" :source="source" />
     <AudioDeviceSettings />

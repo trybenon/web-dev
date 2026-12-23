@@ -10,19 +10,6 @@
   flex-direction: column;
 }
 
-.room-settings-close {
-  width: 28px;
-  height: 28px;
-  margin-bottom: 6px;
-  padding: 0;
-  border-radius: 8px;
-  color: var(--accent);
-}
-
-.room-settings-close svg {
-  display: block;
-}
-
 .room-settings-volume {
   display: grid;
   grid-template-columns: var(--room-settings-label-width) minmax(0, 1fr);
@@ -73,14 +60,6 @@
   border: 0;
   padding: 24px 16px 16px;
   gap: 8px;
-}
-
-.room-view-mobile .room-settings-close {
-  position: absolute;
-  inset: 12px 12px auto auto;
-  width: 44px;
-  height: 44px;
-  margin: 0;
 }
 
 .room-view-mobile .room-settings-volume,

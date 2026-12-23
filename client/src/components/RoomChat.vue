@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch, nextTick } from "vue";
+import RoomPanelClose from "./RoomPanelClose.vue";
 import { useMediaConnection } from "../livekit/connection";
 import { prepareChatText } from "../livekit/chat-message";
 import {
@@ -155,17 +156,13 @@ function submit(): void {
 
 <template>
   <section class="room-chat" aria-label="Текстовый чат">
-    <header>
-      <h2>Чат</h2>
-      <button
-        v-if="closable"
-        type="button"
-        aria-label="Закрыть чат"
-        @click="emit('close')"
-      >
-        Закрыть
-      </button>
-    </header>
+    <RoomPanelClose
+      v-if="closable"
+      class="room-chat-close"
+      label="Закрыть чат"
+      @close="emit('close')"
+    />
+    <h2>Чат</h2>
 
     <p v-if="media.status !== 'ready'" role="status">
       {{
