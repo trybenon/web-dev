@@ -144,7 +144,13 @@ function submit(): void {
         <strong>{{ message.senderName }}:</strong>{{ " " }}
         <span class="room-chat-message-text">{{ message.text }}</span>
         <small v-if="message.status === 'sending'"> — Отправляется…</small>
-        <small v-else-if="message.status === 'sent'"> — Отправлено</small>
+        <span
+          v-else-if="message.status === 'sent'"
+          class="room-chat-sent"
+          role="img"
+          aria-label="Отправлено"
+          title="Отправлено"
+        >✓</span>
         <template v-else-if="message.status === 'failed'">
           <small> — Не отправлено</small>
           <button

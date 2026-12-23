@@ -138,7 +138,9 @@ describe("RoomChat", () => {
       });
       expect(retriedMessage).toEqual(firstMessage);
       expect(chat.findAll("li")).toHaveLength(1);
-      expect(chat.get("li").text()).toContain("Отправлено");
+      expect(chat.get(".room-chat-sent").attributes("aria-label")).toBe(
+        "Отправлено",
+      );
     } finally {
       chat.unmount();
       vi.useRealTimers();
