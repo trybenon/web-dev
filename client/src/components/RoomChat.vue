@@ -150,7 +150,8 @@ function submit(): void {
           role="img"
           aria-label="Отправлено"
           title="Отправлено"
-        >✓</span>
+          >✓</span
+        >
         <template v-else-if="message.status === 'failed'">
           <small> — Не отправлено</small>
           <button
