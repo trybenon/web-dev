@@ -52,8 +52,8 @@ afterEach(() => {
 
 describe("useAudioFix", () => {
   it("прогресс, затем адрес копии; второй запуск, пока идёт первый, не нужен", async () => {
-    void fix.start(film, 1);
-    void fix.start(film, 1);
+    void fix.start(film, 1, "link");
+    void fix.start(film, 1, "link");
     expect(fixAudio).toHaveBeenCalledOnce();
     options().onProgress(0.5);
     expect(fix.state.value).toEqual({ status: "running", progress: 0.5 });
@@ -64,7 +64,7 @@ describe("useAudioFix", () => {
   });
 
   it("отмена сразу возвращает кнопку, поздний прогресс её не сбивает", async () => {
-    void fix.start(film, 1);
+    void fix.start(film, 1, "link");
     const { signal, onProgress } = options();
     fix.cancel();
     expect(signal.aborted).toBe(true);
@@ -75,7 +75,7 @@ describe("useAudioFix", () => {
   });
 
   it("копия пришла уже после отмены — удаляем, а не показываем", async () => {
-    void fix.start(film, 1);
+    void fix.start(film, 1, "link");
     fix.cancel();
     const late = copy();
     answer.resolve(late);
@@ -84,7 +84,7 @@ describe("useAudioFix", () => {
   });
 
   it("ошибка показывает свой текст, и можно повторить", async () => {
-    void fix.start(film, 1);
+    void fix.start(film, 1, "link");
     const error = new AudioFixError("no-space");
     answer.reject(error);
     await vi.waitFor(() =>
@@ -93,14 +93,29 @@ describe("useAudioFix", () => {
         message: error.message,
       }),
     );
-    void fix.start(film, 1);
+    void fix.start(film, 1, "link");
     expect(fixAudio).toHaveBeenCalledTimes(2);
+  });
+
+  it("склейка не вышла — ждём согласия, копия идёт отдельным запуском", async () => {
+    void fix.start(film, 1, "link");
+    const error = new AudioFixError("needs-copy");
+    answer.reject(error);
+    await vi.waitFor(() =>
+      expect(fix.state.value).toEqual({
+        status: "needs-copy",
+        message: error.message,
+      }),
+    );
+    expect(fixAudio).toHaveBeenCalledOnce();
+    void fix.start(film, 1, "copy");
+    expect(options().method).toBe("copy");
   });
 
   it("сменили фильм — адрес убран сразу, файл удалён после смены", async () => {
     const ready = copy();
     answer.resolve(ready);
-    await fix.start(film, 1);
+    await fix.start(film, 1, "link");
     fix.reset();
     expect(fix.url.value).toBeNull();
     expect(ready.remove).not.toHaveBeenCalled();

@@ -1,6 +1,8 @@
 /**
- * Воркер «Исправить звук»: читает фильм, видео переносит как есть, выбранную
- * звуковую дорожку перекодирует в Opus и пишет MP4 в хранилище браузера.
+ * Воркер «Исправить звук». Умеет два способа, какой нужен — решает страница:
+ * - link: новый звук и ссылка на видео в исходном файле (link-audio.ts);
+ * - copy: копия фильма, видео переносится как есть. Это запасной способ,
+ *   когда склейка не вышла: файл повреждён или браузер её не играет.
  *
  * Всё в одном воркере: синхронный доступ к файлу (createSyncAccessHandle)
  * есть только в воркерах, а страница при этом не подтормаживает.
@@ -23,11 +25,14 @@ import type {
   AudioFixErrorCode,
   AudioFixEvent,
   AudioFixRequest,
+  CopyRequest,
 } from "./audio-fix";
+import { UnknownLayout } from "./frame-place";
+import { linkAudio } from "./link-audio";
 
 // в типах DOM нет ни postMessage воркера, ни синхронного доступа к файлу
 const scope = self as unknown as {
-  postMessage(event: AudioFixEvent): void;
+  postMessage(event: AudioFixEvent, transfer?: Transferable[]): void;
   onmessage: ((event: MessageEvent<AudioFixRequest>) => void) | null;
 };
 interface SyncFile {
@@ -46,7 +51,7 @@ class Unsupported extends Error {}
 
 registerAc3Decoder();
 
-async function openFile({ folder, name }: AudioFixRequest): Promise<SyncFile> {
+async function openFile({ folder, name }: CopyRequest): Promise<SyncFile> {
   const root = await navigator.storage.getDirectory();
   const directory = await root.getDirectoryHandle(folder, { create: true });
   const handle = await directory.getFileHandle(name, { create: true });
@@ -65,7 +70,7 @@ function writeTo(file: SyncFile): WritableStream<StreamTargetChunk> {
   });
 }
 
-async function convert(request: AudioFixRequest, file: SyncFile) {
+async function convert(request: CopyRequest, file: SyncFile) {
   const input = new Input({
     source: new BlobSource(request.source),
     formats: ALL_FORMATS,
@@ -128,7 +133,9 @@ async function convert(request: AudioFixRequest, file: SyncFile) {
 }
 
 function errorCode(error: unknown): AudioFixErrorCode {
-  if (error instanceof Unsupported) return "unsupported";
+  if (error instanceof Unsupported || error instanceof UnknownLayout) {
+    return "unsupported";
+  }
   const name = error instanceof Error ? error.name : "";
   if (name === "QuotaExceededError") return "no-space";
   if (name === "NotReadableError" || name === "NotFoundError") {
@@ -137,7 +144,7 @@ function errorCode(error: unknown): AudioFixErrorCode {
   return "failed";
 }
 
-async function run(request: AudioFixRequest): Promise<AudioFixEvent> {
+async function copy(request: CopyRequest): Promise<AudioFixEvent> {
   let file: SyncFile;
   try {
     file = await openFile(request);
@@ -157,6 +164,20 @@ async function run(request: AudioFixRequest): Promise<AudioFixEvent> {
   }
 }
 
-scope.onmessage = async ({ data }) => {
-  scope.postMessage(await run(data));
+scope.onmessage = async ({ data: request }) => {
+  if (request.mode === "copy") {
+    scope.postMessage(await copy(request));
+    return;
+  }
+  try {
+    const parts = await linkAudio(request, (value) =>
+      scope.postMessage({ type: "progress", value }),
+    );
+    // передаём буферы, а не копируем: звука на фильм больше ста мегабайт
+    const buffers = [...parts.head, ...parts.tail].map((part) => part.buffer);
+    scope.postMessage({ type: "linked", ...parts }, buffers);
+  } catch (error) {
+    console.warn("Склейка не получилась", error);
+    scope.postMessage({ type: "error", code: errorCode(error) });
+  }
 };

@@ -39,6 +39,7 @@ export default defineConfig({
         "client/src/dev/**",
         "client/src/sync/sync.worker.ts",
         "client/src/media/audio-fix.worker.ts",
+        "client/src/media/link-audio.ts",
         "server/src/index.ts",
         "shared/src/index.ts",
       ],

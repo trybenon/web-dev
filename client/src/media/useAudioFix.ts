@@ -4,13 +4,20 @@
  * из комнаты — reset() останавливает работу и удаляет файл.
  */
 import { nextTick, onScopeDispose, readonly, shallowRef } from "vue";
-import { AudioFixError, fixAudio, type FixedAudio } from "./audio-fix";
+import {
+  AudioFixError,
+  fixAudio,
+  type FixedAudio,
+  type FixMethod,
+} from "./audio-fix";
 import { removeAbandonedCopies } from "./fixed-copies";
 
 export type AudioFixState =
   | { status: "idle" }
   | { status: "running"; progress: number }
   | { status: "failed"; message: string }
+  /** Склейка не вышла: продолжим, только если человек согласен на копию. */
+  | { status: "needs-copy"; message: string }
   | { status: "done" };
 
 export function useAudioFix() {
@@ -21,7 +28,11 @@ export function useAudioFix() {
 
   void removeAbandonedCopies();
 
-  async function start(source: File, trackNumber: number): Promise<void> {
+  async function start(
+    source: File,
+    trackNumber: number,
+    method: FixMethod,
+  ): Promise<void> {
     if (running || copy) return;
     const controller = new AbortController();
     running = controller;
@@ -29,6 +40,7 @@ export function useAudioFix() {
 
     try {
       const fixed = await fixAudio(source, {
+        method,
         trackNumber,
         signal: controller.signal,
         onProgress(progress) {
@@ -49,7 +61,10 @@ export function useAudioFix() {
       if (running !== controller) return;
       const known =
         error instanceof AudioFixError ? error : new AudioFixError("failed");
-      state.value = { status: "failed", message: known.message };
+      state.value = {
+        status: known.code === "needs-copy" ? "needs-copy" : "failed",
+        message: known.message,
+      };
     } finally {
       if (running === controller) running = null;
     }

@@ -31,7 +31,7 @@ import exitIconRed from "../assets/room/exitIconRed.svg";
 import changeVideoIcon from "../assets/room/changeFileIcon.svg";
 
 import AudioFixPanel from "./AudioFixPanel.vue";
-import { fixableTracks } from "../media/audio-fix";
+import { firstFixMethod, fixableTracks } from "../media/audio-fix";
 import { useAudioFix } from "../media/useAudioFix";
 import type { AudioTrackInfo } from "../media/verdict";
 import { checkFile } from "../media/check-file";
@@ -57,11 +57,14 @@ const isAudioChecking = ref(false);
 const audioFix = useAudioFix();
 /** Дорожки, которые предлагаем исправить; «Оставить как есть» очищает список. */
 const tracksToFix = shallowRef<AudioTrackInfo[]>([]);
+/** Склейка не вышла — остаётся копия, но только с согласия. */
+const fixMethod = ref(firstFixMethod());
 
 watch(selectedVideo, async (selection, _, onCleanup) => {
   audioCheckMessage.value = null;
   isAudioChecking.value = false;
   tracksToFix.value = [];
+  fixMethod.value = firstFixMethod();
 
   if (selection?.kind !== "local") return;
 
@@ -129,7 +132,7 @@ watch(
 
 function startAudioFix(trackNumber: number): void {
   if (selectedVideo.value?.kind !== "local") return;
-  void audioFix.start(selectedVideo.value.file, trackNumber);
+  void audioFix.start(selectedVideo.value.file, trackNumber, fixMethod.value);
 }
 
 function setSelectedVideo(next: SelectedVideo | null): void {
