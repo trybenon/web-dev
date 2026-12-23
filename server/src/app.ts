@@ -5,6 +5,14 @@ import { readFile } from "node:fs";
 import { createServer } from "node:http";
 import type { HealthResponse } from "@watch-together/shared";
 
+/** Файлы из корня клиента. Всё остальное лежит в /assets. */
+const rootFiles: ReadonlySet<string | undefined> = new Set([
+  "/favicon.svg",
+  "/icons.svg",
+  // Service Worker обслуживает только свою папку и ниже, поэтому он в корне
+  "/film-worker.js",
+]);
+
 const defaultIndexFile = new URL(
   "../../client/dist/index.html",
   import.meta.url,
@@ -56,9 +64,7 @@ export function createAppServer(indexFile: URL = defaultIndexFile) {
     }
     if (
       request.method === "GET" &&
-      (pathname.startsWith("/assets/") ||
-        pathname === "/favicon.svg" ||
-        pathname === "/icons.svg")
+      (pathname.startsWith("/assets/") || rootFiles.has(pathname))
     ) {
       serveStaticFile(pathname, new URL("./", indexFile), response);
       return;
