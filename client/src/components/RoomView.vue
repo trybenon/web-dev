@@ -123,6 +123,7 @@ const videoUrl = computed(() => {
 watch(
   () => audioFix.state.value.status,
   (status) => {
+    if (status === "needs-copy") fixMethod.value = "copy";
     if (status !== "done") return;
     tracksToFix.value = [];
     audioCheckMessage.value = null;
@@ -576,7 +577,9 @@ onBeforeUnmount(() => {
                 "
                 :tracks="tracksToFix"
                 :state="audioFix.state.value"
-                :size-bytes="selectedVideo.file.size"
+                :copy-bytes="
+                  fixMethod === 'copy' ? selectedVideo.file.size : null
+                "
                 @start="startAudioFix"
                 @cancel="audioFix.cancel()"
                 @dismiss="tracksToFix = []"

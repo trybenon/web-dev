@@ -11,7 +11,7 @@ import {
 } from "@watch-together/shared";
 import App from "./App.vue";
 import RoomPlayer from "./components/RoomPlayer.vue";
-import { fixAudio } from "./media/audio-fix";
+import { AudioFixError, fixAudio } from "./media/audio-fix";
 import { checkFile } from "./media/check-file";
 import { fingerprintFile } from "./media/fingerprint";
 import demoFingerprint from "./media/demo-fingerprint.json";
@@ -173,6 +173,35 @@ describe("исправление звука", () => {
     expect(app.get(".room-view-source-name").text()).toBe(
       "Смотрим film.mkv · 60 с",
     );
+  });
+
+  it("склейка не вышла — копию делаем только после согласия", async () => {
+    vi.mocked(checkFile).mockResolvedValueOnce(silentFilm);
+    vi.mocked(fixAudio)
+      .mockReset()
+      .mockRejectedValueOnce(new AudioFixError("needs-copy"))
+      .mockRejectedValueOnce(new AudioFixError("no-space"))
+      .mockResolvedValue({ file: new File(["копия"], "copy.mp4"), remove });
+    const methods = () =>
+      vi.mocked(fixAudio).mock.calls.map(([, options]) => options.method);
+    const press = async () => {
+      await app.get(".audio-fix button").trigger("click");
+      await vi.advanceTimersByTimeAsync(latencyMs);
+    };
+    await enterRoom();
+    await chooseFile("film.mkv");
+
+    await press();
+    expect(methods()).toEqual(["link"]);
+    expect(app.get(".audio-fix").text()).toContain("Копия фильма");
+    expect(app.get(".audio-fix button").text()).toBe("Сделать копию");
+
+    // место кончилось: «Повторить» снова делает копию, а не склейку
+    await press();
+    expect(app.get(".audio-fix button").text()).toBe("Повторить");
+    await press();
+    expect(methods()).toEqual(["link", "copy", "copy"]);
+    expect(app.find(".audio-fix").exists()).toBe(false);
   });
 
   it("вышли из комнаты — копия удаляется", async () => {

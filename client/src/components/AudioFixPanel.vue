@@ -11,8 +11,8 @@ const props = defineProps<{
   /** Дорожки, которые можно исправить. Не пустой список. */
   tracks: AudioTrackInfo[];
   state: AudioFixState;
-  /** Размер фильма: копия займёт примерно столько же. */
-  sizeBytes: number;
+  /** Сколько места займёт копия фильма; null — чиним без копии. */
+  copyBytes: number | null;
 }>();
 const emit = defineEmits<{
   start: [trackNumber: number];
@@ -54,11 +54,21 @@ const problem = computed(() => {
     : "Эти звуковые дорожки этот браузер не играет.";
 });
 
-const size = computed(() => {
-  const gigabytes = props.sizeBytes / 1e9;
-  return gigabytes >= 1
-    ? `${gigabytes.toFixed(1).replace(".", ",")} ГБ`
-    : `${Math.max(1, Math.round(props.sizeBytes / 1e6))} МБ`;
+const price = computed(() => {
+  if (props.copyBytes === null) {
+    return "Исправить можно прямо в браузере, файл никуда не отправится.";
+  }
+  const gigabytes = props.copyBytes / 1e9;
+  const size =
+    gigabytes >= 1
+      ? `${gigabytes.toFixed(1).replace(".", ",")} ГБ`
+      : `${Math.max(1, Math.round(props.copyBytes / 1e6))} МБ`;
+  return `Копия фильма с исправленным звуком займёт около ${size} и удалится, когда вы выйдете из комнаты. Если браузер попросит разрешения хранить данные, согласитесь.`;
+});
+
+const startLabel = computed(() => {
+  if (props.state.status === "failed") return "Повторить";
+  return props.copyBytes === null ? "Исправить звук" : "Сделать копию";
 });
 
 const percent = computed(() =>
@@ -85,11 +95,10 @@ function start(): void {
 
     <template v-else>
       <p v-if="state.status === 'failed'" role="alert">{{ state.message }}</p>
-      <p v-else>
-        {{ problem }} Копия фильма с исправленным звуком займёт около
-        {{ size }} и удалится, когда вы выйдете из комнаты. Если браузер
-        попросит разрешения хранить данные, согласитесь.
+      <p v-else-if="state.status === 'needs-copy'" role="alert">
+        {{ state.message }} {{ price }}
       </p>
+      <p v-else>{{ problem }} {{ price }}</p>
       <div v-if="tracks.length > 1" class="audio-fix-row">
         <label :for="selectId">Дорожка</label>
         <select :id="selectId" v-model="chosen" class="audio-fix-select">
@@ -104,7 +113,7 @@ function start(): void {
       </div>
       <div class="audio-fix-row">
         <button type="button" class="audio-fix-button" @click="start">
-          {{ state.status === "failed" ? "Повторить" : "Исправить звук" }}
+          {{ startLabel }}
         </button>
         <button type="button" class="audio-fix-button" @click="emit('dismiss')">
           Оставить как есть

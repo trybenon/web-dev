@@ -23,18 +23,29 @@ const track = (
 function render(
   state: AudioFixState = { status: "idle" },
   tracks = [track(2, "rus", "Дубляж")],
+  copyBytes: number | null = null,
 ) {
-  return mount(AudioFixPanel, {
-    props: { state, tracks, sizeBytes: 2_640_000_000 },
-  });
+  return mount(AudioFixPanel, { props: { state, tracks, copyBytes } });
 }
 
 describe("AudioFixPanel", () => {
-  it("называет дорожку и размер копии, по кнопке просит исправить", async () => {
+  it("называет дорожку и по кнопке просит исправить; места не нужно", async () => {
     const panel = render();
     expect(panel.text()).toContain("русский · Дубляж · Dolby Digital");
-    expect(panel.text()).toContain("около 2,6 ГБ");
+    expect(panel.text()).not.toContain("ГБ");
     expect(panel.find("select").exists()).toBe(false);
+    expect(panel.get("button").text()).toBe("Исправить звук");
+    await panel.get("button").trigger("click");
+    expect(panel.emitted("start")).toEqual([[2]]);
+  });
+
+  it.each<[string, AudioFixState]>([
+    ["копию отменили", { status: "idle" }],
+    ["без копии не вышло", { status: "needs-copy", message: "Не вышло." }],
+  ])("%s — размер виден до кнопки «Сделать копию»", async (_, state) => {
+    const panel = render(state, undefined, 2_640_000_000);
+    expect(panel.text()).toContain("около 2,6 ГБ");
+    expect(panel.get("button").text()).toBe("Сделать копию");
     await panel.get("button").trigger("click");
     expect(panel.emitted("start")).toEqual([[2]]);
   });
