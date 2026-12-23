@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch, nextTick } from "vue";
 import { useMediaConnection } from "../livekit/connection";
+import { track } from "../analytics";
 import { prepareChatText } from "../livekit/chat-message";
 import {
   listenForChatMessages,
@@ -127,6 +128,8 @@ async function sendOwnMessage(message: IncomingChatMessage): Promise<void> {
       sentAt: message.sentAt,
     });
     setOwnStatus(message, "sent");
+    setOwnStatus(message, "sent");
+    track("chat_message_sent");
   } catch {
     setOwnStatus(message, "failed");
   } finally {
