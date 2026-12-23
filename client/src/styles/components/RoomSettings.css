@@ -10,17 +10,13 @@
   flex-direction: column;
 }
 
-.room-settings-close {
-  width: 28px;
-  height: 28px;
-  margin-bottom: 6px;
-  padding: 0;
-  border-radius: 8px;
-  color: var(--accent);
+.room-settings-content {
+  display: contents;
 }
 
-.room-settings-close svg {
-  display: block;
+.room-settings-title {
+  margin: auto 0 4px;
+  font-size: 16px;
 }
 
 .room-settings-volume {
@@ -64,4 +60,43 @@
 
 .room-settings-ducking-switch.is-checked {
   --el-color-white: var(--surface);
+}
+
+.room-view-mobile .room-settings {
+  position: relative;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 56px 0 8px;
+}
+
+.room-view-mobile .room-settings-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding-inline: 16px;
+}
+
+.room-view-mobile .room-settings-content > * {
+  flex-shrink: 0;
+}
+
+.room-view-mobile .room-settings-title {
+  margin-block: 4px 0;
+}
+
+.room-view-mobile .room-settings-volume,
+.room-view-mobile .room-settings-ducking {
+  font-size: 15px;
+  min-height: 44px;
+}
+
+.room-view-mobile .room-settings-volume {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.room-view-mobile .room-settings-ducking-switch {
+  min-width: 44px;
+  min-height: 44px;
 }

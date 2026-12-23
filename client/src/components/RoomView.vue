@@ -25,6 +25,7 @@ import RoomVoiceControls from "./RoomVoiceControls.vue";
 import RoomPlayer from "./RoomPlayer.vue";
 import RoomVideoSelection from "./RoomVideoSelection.vue";
 import RoomSettings from "./RoomSettings.vue";
+import RoomPanel from "./RoomPanel.vue";
 import RoomChat from "./RoomChat.vue";
 
 import chatIcon from "../assets/room/chatIcon.svg";
@@ -54,6 +55,17 @@ import { detectBrowser } from "../media/verdict";
 
 const props = defineProps<{ room: RoomView | null }>();
 const emit = defineEmits<{ leave: [] }>();
+
+const mobileQuery = window.matchMedia?.(
+  "(max-width: 720px), (pointer: coarse)",
+);
+const mobile = ref(mobileQuery?.matches ?? false);
+
+function updateLayout(event: MediaQueryListEvent) {
+  mobile.value = event.matches;
+}
+
+mobileQuery?.addEventListener("change", updateLayout);
 
 const sidePanel = ref<"settings" | "chat" | null>(null);
 const settingsOpen = computed(() => sidePanel.value === "settings");
@@ -581,6 +593,13 @@ watch(
 const sourceDescription = computed(() => {
   const current = source.value;
   if (!current) return "";
+  // В мобильном плеере название демо уже указано в ссылке на ролик.
+  if (
+    mobile.value &&
+    selectedVideo.value?.kind === "demo" &&
+    comparison.value?.kind === "match"
+  )
+    return "";
   const duration =
     current.durationMs === null
       ? ""
@@ -642,6 +661,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  mobileQuery?.removeEventListener("change", updateLayout);
   stopKeeping();
   setSelectedVideo(null);
 });
@@ -650,7 +670,11 @@ onBeforeUnmount(() => {
 <template>
   <section
     class="room-view"
-    :class="{ 'room-view-with-settings': sidePanel !== null }"
+    :class="{
+      'room-view-mobile': mobile,
+      'room-view-with-settings': sidePanel !== null && !mobile,
+      'room-view-panel-open': sidePanel !== null && mobile,
+    }"
   >
     <div class="room-view-main">
       <div
@@ -811,6 +835,7 @@ onBeforeUnmount(() => {
         >
         <div class="room-view-toolbar-left">
           <el-tooltip
+            :disabled="mobile"
             content="Выйти"
             placement="top"
             :show-arrow="false"
@@ -827,6 +852,7 @@ onBeforeUnmount(() => {
           </el-tooltip>
 
           <el-tooltip
+            :disabled="mobile"
             content="Скопировать ссылку"
             placement="top"
             :show-arrow="false"
@@ -846,6 +872,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="room-view-toolbar-right">
           <el-tooltip
+            :disabled="mobile"
             v-if="selectedVideo"
             content="Сменить видео"
             placement="top"
@@ -864,6 +891,7 @@ onBeforeUnmount(() => {
 
           <el-tooltip
             v-if="room"
+            :disabled="mobile"
             :content="chatOpen ? 'Закрыть чат' : 'Открыть чат'"
             placement="top"
             :show-arrow="false"
@@ -884,6 +912,7 @@ onBeforeUnmount(() => {
           </el-tooltip>
 
           <el-tooltip
+            :disabled="mobile"
             content="Настройки"
             placement="top"
             :show-arrow="false"
@@ -905,23 +934,26 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <RoomChat
-      v-if="room"
-      v-show="chatOpen"
-      :open="chatOpen"
-      :key="room.roomId"
-      :peers="room.peers"
-    />
-    <RoomSettings
-      v-if="settingsOpen && room"
-      :room="room"
-      :source="roomStore.state.source"
-      @close="sidePanel = null"
-      :volume="videoVolume"
-      @volume-change="setVideoVolume"
-      @toggle-volume="toggleVideoVolume"
-      @volume-commit="rememberVideoVolume"
-    />
+    <RoomPanel v-if="room" :open="sidePanel !== null" :mobile="mobile">
+      <RoomSettings
+        v-if="settingsOpen"
+        :room="room"
+        :source="roomStore.state.source"
+        @close="sidePanel = null"
+        :volume="videoVolume"
+        @volume-change="setVideoVolume"
+        @toggle-volume="toggleVideoVolume"
+        @volume-commit="rememberVideoVolume"
+      />
+      <RoomChat
+        v-show="chatOpen"
+        :key="room.roomId"
+        :open="chatOpen"
+        closable
+        :peers="room.peers"
+        @close="sidePanel = null"
+      />
+    </RoomPanel>
   </section>
 </template>
 

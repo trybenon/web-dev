@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch, nextTick } from "vue";
+import RoomPanelClose from "./RoomPanelClose.vue";
 import { useMediaConnection } from "../livekit/connection";
 import { track } from "../analytics";
 import { prepareChatText } from "../livekit/chat-message";
@@ -12,7 +13,9 @@ import {
 const props = defineProps<{
   peers?: readonly { peerId: string; name: string }[];
   open?: boolean;
+  closable?: boolean;
 }>();
+const emit = defineEmits<{ close: [] }>();
 const media = useMediaConnection();
 const draft = ref("");
 const messageTime = new Intl.DateTimeFormat("ru-RU", {
@@ -156,6 +159,12 @@ function submit(): void {
 
 <template>
   <section class="room-chat" aria-label="Текстовый чат">
+    <RoomPanelClose
+      v-if="closable"
+      class="room-chat-close"
+      label="Закрыть чат"
+      @close="emit('close')"
+    />
     <h2>Чат</h2>
 
     <p v-if="media.status !== 'ready'" role="status">
@@ -166,7 +175,12 @@ function submit(): void {
       }}
     </p>
 
-    <ul role="log" aria-label="Сообщения" ref="messageList">
+    <ul
+      ref="messageList"
+      class="room-panel-scroll"
+      role="log"
+      aria-label="Сообщения"
+    >
       <li
         v-for="message in messages"
         :key="`${message.senderIdentity}:${message.messageId}`"

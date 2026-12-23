@@ -12,7 +12,7 @@
 .room-voice-microphone {
   display: grid;
   place-items: center;
-  width: 50px;
+  width: var(--room-action-size, 50px);
   height: 50px;
   margin: 0;
   padding: 0;
@@ -39,6 +39,7 @@
 
 .room-voice-microphone img {
   display: block;
+  max-width: 100%;
 }
 
 .room-voice-notice.el-alert {
@@ -47,7 +48,7 @@
 
   position: fixed;
   z-index: 2100;
-  inset-block-start: 16px;
+  inset-block-start: max(16px, env(safe-area-inset-top));
   inset-inline-start: 50%;
   width: max-content;
   max-width: calc(100% - 32px);
@@ -57,4 +58,25 @@
 
 .room-voice-notice.room-voice-notice-error {
   --room-voice-notice-border: var(--el-color-error-light-8);
+}
+
+.room-view-mobile .room-voice-controls {
+  display: contents;
+}
+
+.room-view-mobile .room-voice-microphone-trigger {
+  justify-self: center;
+}
+
+.room-view-mobile .room-voice-controls > :not(.room-voice-microphone-trigger) {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  order: 1;
+  justify-self: center;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.room-view-mobile .room-voice-controls button {
+  min-height: 44px;
 }

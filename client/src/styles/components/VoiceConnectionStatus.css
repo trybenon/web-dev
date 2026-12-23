@@ -17,3 +17,7 @@
 .voice-connection-hint {
   font-size: 12px;
 }
+
+.room-view-mobile .voice-connection-status button {
+  min-height: 44px;
+}

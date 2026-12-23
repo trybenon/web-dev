@@ -1,16 +1,25 @@
 .room-chat {
+  --room-chat-padding: 8px;
+
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
   min-height: 0;
   box-sizing: border-box;
-  padding: 8px;
+  padding: var(--room-chat-padding);
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
   color: var(--text-h);
   text-align: start;
+}
+
+.room-chat-close {
+  position: absolute;
+  inset: 8px 8px auto auto;
+  margin: 0;
 }
 
 .room-chat h2,
@@ -23,11 +32,10 @@
   flex: 1 1 0;
   min-height: 0;
   margin: 0;
+  margin-inline-end: calc(-1 * var(--room-chat-padding));
   padding: 0;
-  overflow-y: auto;
+  padding-inline-end: var(--room-chat-padding);
   list-style: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--accent-border) transparent;
 }
 
 .room-chat li {
@@ -87,7 +95,7 @@
   color: inherit;
 }
 
-.room-chat button {
+.room-chat :is(li, form) button {
   padding: 4px 6px;
   border: 1px solid var(--accent-border);
   border-radius: 6px;
@@ -104,7 +112,7 @@
   font-size: 13px;
 }
 
-.room-chat button:disabled {
+.room-chat :is(li, form) button:disabled {
   opacity: 0.6;
   cursor: default;
 }
@@ -119,4 +127,28 @@
 
 .room-chat small {
   font-size: 0.75em;
+}
+
+.room-view-mobile .room-chat {
+  --room-chat-padding: 16px;
+
+  height: 100%;
+}
+
+.room-view-mobile .room-chat h2 {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding-inline-end: 48px;
+}
+
+.room-view-mobile .room-chat :is(li, form) button,
+.room-view-mobile .room-chat form input {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.room-view-mobile .room-chat form button[type="submit"] {
+  inline-size: 44px;
+  block-size: 44px;
 }

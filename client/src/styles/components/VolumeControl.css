@@ -68,3 +68,16 @@
 .volume-control-slider-wrap:is(:hover, :focus-within) .volume-control-tip {
   visibility: visible;
 }
+
+.room-view-mobile .volume-control {
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+
+.room-view-mobile .volume-control-sound {
+  width: 44px;
+  height: 44px;
+}
+
+.room-view-mobile .volume-control-slider {
+  height: 44px;
+}
