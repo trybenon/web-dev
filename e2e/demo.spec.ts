@@ -181,6 +181,13 @@ test("keeps fullscreen, keyboard seeking and controls after extracting the playe
   await player.hover({ position: { x: 10, y: 10 } });
   await expect(controls).toBeVisible();
   await expect(controls).toBeHidden();
+
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.mouse.move(0, 0);
+  await expect(controls).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "Сменить видео" }),
+  ).toBeVisible();
 });
 
 test("can replace a local video with demo and restores volume after muting", async ({

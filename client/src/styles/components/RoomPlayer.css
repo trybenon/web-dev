@@ -1,5 +1,6 @@
 .room-player {
   --play-size: clamp(62px, 14vw, 124px);
+  --play-button-gap: 12px;
 
   position: absolute;
   inset: 0;
@@ -85,7 +86,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: var(--play-button-gap);
 }
 
 .room-view-player-button {
@@ -315,6 +316,7 @@
 
   .room-view-mobile .room-player:not(:fullscreen, .room-player-expanded) {
     --play-size: 62px;
+    --play-button-gap: 24px;
 
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -337,10 +339,6 @@
 
     .room-view-timeline {
       inset-block-end: 4px;
-    }
-
-    .room-view-player-buttons {
-      gap: 24px;
     }
 
     .room-player-notices {
@@ -370,7 +368,10 @@
     }
   }
 
-  .room-view-panel-open .room-player:not(:fullscreen, .room-player-expanded) {
+  .room-view-mobile
+    .room-player:has(.audio-fix):not(:fullscreen, .room-player-expanded),
+  .room-view-mobile.room-view-panel-open
+    .room-player:not(:fullscreen, .room-player-expanded) {
     position: relative;
     grid-template-rows: auto auto;
 
@@ -381,9 +382,14 @@
 
     .room-player-notices {
       grid-row: 2;
-      box-sizing: border-box;
-      min-height: 56px;
-      max-height: clamp(72px, 16dvh, 144px);
     }
+  }
+
+  .room-view-mobile.room-view-panel-open
+    .room-player:not(:fullscreen, .room-player-expanded)
+    .room-player-notices {
+    box-sizing: border-box;
+    min-height: 56px;
+    max-height: clamp(72px, 16dvh, 144px);
   }
 }

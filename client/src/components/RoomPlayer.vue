@@ -119,6 +119,12 @@ function handleVideoDoubleClick(event: MouseEvent) {
 }
 
 const areControlsVisible = ref(false);
+const coarsePointerQuery = window.matchMedia?.("(pointer: coarse)");
+const hasCoarsePointer = ref(coarsePointerQuery?.matches ?? false);
+
+function updateCoarsePointer(event: MediaQueryListEvent): void {
+  hasCoarsePointer.value = event.matches;
+}
 
 let controlsTimeout: number | undefined;
 function hideControls(): void {
@@ -135,14 +141,17 @@ function showControls(event?: MouseEvent) {
   )
     return;
   areControlsVisible.value = true;
-  const timeout = window.matchMedia?.("(pointer: coarse)").matches
-    ? 3000
-    : 1000;
+  const timeout = hasCoarsePointer.value ? 3000 : 1000;
   controlsTimeout = window.setTimeout(hideControls, timeout);
 }
 
 function handlePointerDown(event: PointerEvent) {
-  if (event.pointerType === "touch") showControls(event);
+  if (event.pointerType === "touch" && areControlsVisible.value)
+    showControls(event);
+}
+
+function handlePointerMove(event: PointerEvent) {
+  if (event.pointerType !== "touch") showControls(event);
 }
 
 function handlePointerLeave(event: PointerEvent) {
@@ -403,8 +412,9 @@ function releaseSeekFocus(event: PointerEvent): void {
   showControls();
 }
 
-function releaseScreenClickFocus(event: MouseEvent): void {
+function handleScreenClick(event: MouseEvent): void {
   if (event.detail > 0) videoScreen.value?.blur();
+  showControls(event);
 }
 
 function togglePlayback(): void {
@@ -502,6 +512,7 @@ function detachPlayer(): void {
 onMounted(() => {
   attachPlayer();
   timelineTimer = setInterval(updateRoomPosition, 250);
+  coarsePointerQuery?.addEventListener("change", updateCoarsePointer);
   document.addEventListener("fullscreenchange", updateFullScreenState);
   window.addEventListener("keydown", handleSpace);
   window.addEventListener("pointerup", releaseSeekFocus);
@@ -510,6 +521,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearInterval(timelineTimer);
+  coarsePointerQuery?.removeEventListener("change", updateCoarsePointer);
   document.removeEventListener("fullscreenchange", updateFullScreenState);
   window.removeEventListener("keydown", handleSpace);
   window.clearTimeout(controlsTimeout);
@@ -562,15 +574,17 @@ defineExpose({ unlockPlayer });
       'room-player-expanded': expandedPlayer,
       'room-player-paused': isPaused,
       'room-player-controls-visible':
-        areControlsVisible || seekPointer !== undefined,
+        areControlsVisible ||
+        seekPointer !== undefined ||
+        (hasCoarsePointer && isPaused),
     }"
     tabindex="0"
     role="group"
     aria-label="Видеоплеер"
     @pointerdown="handlePointerDown"
-    @mousemove="showControls"
+    @pointermove="handlePointerMove"
     @pointerleave="handlePointerLeave"
-    @click="releaseScreenClickFocus"
+    @click="handleScreenClick"
   >
     <video
       ref="video"

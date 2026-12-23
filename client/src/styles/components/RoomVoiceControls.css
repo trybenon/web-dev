@@ -12,7 +12,7 @@
 .room-voice-microphone {
   display: grid;
   place-items: center;
-  width: 50px;
+  width: var(--room-action-size, 50px);
   height: 50px;
   margin: 0;
   padding: 0;
@@ -39,6 +39,7 @@
 
 .room-voice-microphone img {
   display: block;
+  max-width: 100%;
 }
 
 .room-voice-notice.el-alert {
@@ -61,6 +62,10 @@
 
 .room-view-mobile .room-voice-controls {
   display: contents;
+}
+
+.room-view-mobile .room-voice-microphone-trigger {
+  justify-self: center;
 }
 
 .room-view-mobile .room-voice-controls > :not(.room-voice-microphone-trigger) {

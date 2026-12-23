@@ -734,15 +734,15 @@ it("keeps a hovered warning stationary while the controls timer would expire", a
   const player = app.get(".room-player"),
     warning = app.get(".room-view-source-notice");
   await warning.trigger("mouseenter");
-  await warning.trigger("mousemove");
+  await warning.trigger("pointermove");
   expect(player.classes()).not.toContain("room-player-controls-visible");
-  await player.trigger("mousemove");
-  await warning.trigger("mousemove");
+  await player.trigger("pointermove");
+  await warning.trigger("pointermove");
   await vi.advanceTimersByTimeAsync(1500);
   expect(player.classes()).toContain("room-player-controls-visible");
   expect(warning.attributes("aria-expanded")).toBe("true");
   await warning.trigger("mouseleave");
-  await player.trigger("mousemove");
+  await player.trigger("pointermove");
   await vi.advanceTimersByTimeAsync(1100);
   expect(player.classes()).not.toContain("room-player-controls-visible");
   expect(warning.text()).toBe("!");

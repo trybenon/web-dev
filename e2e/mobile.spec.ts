@@ -34,19 +34,46 @@ test("touch playback, rotation, settings and local file selection", async ({
   const position = () =>
     video.evaluate((el: HTMLVideoElement) => el.currentTime);
   await expect.poll(position).toBeGreaterThan(0);
+  const slider = page.getByRole("slider", { name: "Позиция видео" });
+  const session = await page.context().newCDPSession(page);
+  const initialTrack = await slider.boundingBox();
+  if (!initialTrack) throw new Error("Missing timeline");
   await expect(controls).toBeHidden();
-  await video.tap({ position: { x: 20, y: 60 } });
+  // Тап по скрытой шкале открывает управление без скачка по времени.
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [
+      {
+        x: initialTrack.x + initialTrack.width * 0.75,
+        y: initialTrack.y + initialTrack.height / 2,
+      },
+    ],
+  });
+  await expect(controls).toBeHidden();
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect(controls).toBeVisible();
+  expect(await position()).toBeLessThan(25);
+
+  const pause = await button("Пауза").boundingBox();
+  if (!pause) throw new Error("Missing pause button");
+  await expect(controls).toBeHidden();
+  await page.touchscreen.tap(
+    pause.x + pause.width / 2,
+    pause.y + pause.height / 2,
+  );
+  await expect(button("Пауза")).toBeVisible();
   await button("Пауза").tap();
   await expect(button("Играть")).toBeVisible();
 
-  const slider = page.getByRole("slider", { name: "Позиция видео" });
   const track = await slider.boundingBox();
   if (!track) throw new Error("Missing timeline");
   expect(track.height).toBeGreaterThanOrEqual(44);
   await slider.tap({ position: { x: track.width / 2, y: track.height / 2 } });
   await expect.poll(position).toBeGreaterThan(40);
   // Playwright поддерживает tap, для непрерывного жеста используем Chromium.
-  const session = await page.context().newCDPSession(page);
   const y = track.y + track.height / 2;
   await session.send("Input.dispatchTouchEvent", {
     type: "touchStart",
@@ -65,6 +92,18 @@ test("touch playback, rotation, settings and local file selection", async ({
   await expect.poll(position).toBeGreaterThan(15);
   await page.setViewportSize({ width: 360, height: 640 });
   await expectNoOverflow(page);
+  const [invite, microphone, changeVideo] = await Promise.all([
+    button("Скопировать ссылку").boundingBox(),
+    page.locator(".room-voice-microphone").boundingBox(),
+    button("Сменить видео").boundingBox(),
+  ]);
+  if (!invite || !microphone || !changeVideo) {
+    throw new Error("Missing room toolbar buttons");
+  }
+  const leftGap = microphone.x - invite.x - invite.width;
+  const rightGap = changeVideo.x - microphone.x - microphone.width;
+  expect(leftGap).toBeGreaterThan(0);
+  expect(leftGap).toBeCloseTo(rightGap, 0);
   const screen = page.locator(".room-view-screen");
   await expect(screen).toHaveCSS("border-top-style", "solid");
   const notices = screen.locator(".room-player-notices");
@@ -188,12 +227,14 @@ test("touch playback, rotation, settings and local file selection", async ({
   await expect(settings).toBeHidden();
   await expectNoOverflow(page);
   await expect(video).toHaveCSS("height", "360px");
-  await expect(button("Сменить видео")).toBeHidden();
+  await video.locator("..").dispatchEvent("pointerleave", {
+    pointerType: "mouse",
+  });
+  await expect(button("Играть")).toBeVisible();
+  await expect(button("Сменить видео")).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollHeight))
     .toBe(360);
-  await video.tap({ position: { x: 60, y: 150 } });
-  await expect(button("Сменить видео")).toBeVisible();
   await button("Сменить видео").tap();
   const choosing = page.waitForEvent("filechooser");
   await button("Выбрать файл").tap();
@@ -227,4 +268,38 @@ test("touch playback, rotation, settings and local file selection", async ({
   await expectNoOverflow(page);
   await button("Закрыть настройки").tap();
   await expect(settings).toBeHidden();
+});
+
+test("keeps the audio fix actions in reach on a small touch screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 553 });
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Имя", exact: true }).fill("Звук");
+  await page.getByRole("button", { name: "Создать комнату" }).tap();
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles(resolve("e2e/fixtures/silent-ac3.mkv"));
+
+  const audioFix = page.getByRole("region", { name: "Исправление фильма" });
+  const fix = audioFix.getByRole("button", { name: "Исправить звук" });
+  const dismiss = audioFix.getByRole("button", { name: "Оставить как есть" });
+  for (const viewport of [
+    { width: 375, height: 553 },
+    { width: 360, height: 560 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect(fix).toBeInViewport({ ratio: 1 });
+    await expect(dismiss).toBeInViewport({ ratio: 1 });
+  }
+
+  await page.setViewportSize({ width: 640, height: 360 });
+  const rewind = page.getByRole("button", { name: "Назад на 15 секунд" });
+  await expect(rewind).toBeEnabled();
+  const [panel, rewindButton] = await Promise.all([
+    audioFix.boundingBox(),
+    rewind.boundingBox(),
+  ]);
+  if (!panel || !rewindButton) throw new Error("Missing landscape controls");
+  expect(panel.x + panel.width).toBeLessThanOrEqual(rewindButton.x);
 });

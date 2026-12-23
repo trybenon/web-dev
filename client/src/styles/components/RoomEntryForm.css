@@ -60,7 +60,7 @@
   font-size: 18px;
 }
 
-@media (width <= 1024px), (pointer: coarse) {
+@media (width <= 720px), (pointer: coarse) {
   .room-entry {
     padding: max(16px, env(safe-area-inset-top))
       max(16px, env(safe-area-inset-right))

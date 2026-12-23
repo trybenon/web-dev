@@ -56,7 +56,7 @@ const props = defineProps<{ room: RoomView | null }>();
 const emit = defineEmits<{ leave: [] }>();
 
 const mobileQuery = window.matchMedia?.(
-  "(max-width: 1024px), (pointer: coarse)",
+  "(max-width: 720px), (pointer: coarse)",
 );
 const mobile = ref(mobileQuery?.matches ?? false);
 

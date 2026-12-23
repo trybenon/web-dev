@@ -232,6 +232,7 @@
 .room-view-mobile {
   --notice-shift: -48px;
   --room-panel-share: 0.4;
+  --room-action-size: clamp(44px, 13vw, 50px);
   --room-left: max(12px, env(safe-area-inset-left));
   --room-right: max(12px, env(safe-area-inset-right));
 
@@ -260,7 +261,7 @@
 
 .room-view-mobile .room-view-toolbar {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: auto minmax(var(--room-action-size), 1fr) auto;
   align-items: start;
   padding-inline: var(--room-left) var(--room-right);
 }
@@ -276,6 +277,14 @@
 
 .room-view-mobile .room-view-toolbar-centre {
   display: contents;
+}
+
+.room-view-mobile .room-view-action {
+  width: var(--room-action-size);
+}
+
+.room-view-mobile .room-view-action img {
+  max-width: 100%;
 }
 
 .room-view-mobile .room-view-toolbar > .el-button {
@@ -304,6 +313,10 @@
   min-width: 44px;
   min-height: 44px;
   font-size: 16px;
+}
+
+.room-view-mobile .room-view-toolbar-left .el-button + .el-button {
+  margin-inline-start: 0;
 }
 
 .room-view-mobile .room-view-source:has(.audio-fix) {
@@ -375,6 +388,14 @@
 }
 
 @media (orientation: landscape) {
+  .room-view-mobile .room-player .room-view-source:has(.audio-fix) {
+    max-width: min(
+      420px,
+      50% - var(--room-left) - var(--play-size) / 2 - var(--play-button-gap) -
+        max(44px, var(--play-size) / 2)
+    );
+  }
+
   .room-view-mobile .room-view-panel {
     --panel-top: max(12px, env(safe-area-inset-top));
     --panel-bottom: max(12px, env(safe-area-inset-bottom));
