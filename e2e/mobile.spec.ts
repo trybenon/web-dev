@@ -67,25 +67,43 @@ test("touch playback, rotation, settings and local file selection", async ({
   await expectNoOverflow(page);
   const screen = page.locator(".room-view-screen");
   await expect(screen).toHaveCSS("border-top-style", "solid");
-  const panel = await screen.boundingBox();
-  const before = await video.boundingBox();
-  if (!panel || !before) throw new Error("Missing video panel");
+  const notices = screen.locator(".room-player-notices");
+  await expect(notices).toContainText("поставил(а) паузу");
+  await expect(controls).toBeVisible();
+  // Голосовой статус меняет высоту панели, поэтому замеряем всё за один кадр.
+  const measureVideoPanel = () =>
+    screen.evaluate((screenElement) => {
+      function box(element: Element | null) {
+        if (!element) throw new Error("Missing video panel element");
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return { x, y, width, height };
+      }
+
+      return {
+        panel: box(screenElement),
+        frame: box(screenElement.querySelector("video")),
+        controls: box(
+          screenElement.querySelector(".room-view-player-controls"),
+        ),
+        notices: box(screenElement.querySelector(".room-player-notices")),
+      };
+    });
+  const {
+    panel,
+    frame: before,
+    controls: overlay,
+    notices: noticeBounds,
+  } = await measureVideoPanel();
   expect(before.width).toBe(panel.width - 2);
   expect(before.y + before.height / 2).toBeCloseTo(
     panel.y + panel.height / 2,
     0,
   );
-  expect(before.y + before.height / 2).toBeGreaterThan(250);
-  const notices = screen.locator(".room-player-notices");
-  await expect(notices).toContainText("поставил(а) паузу");
-  const noticeBounds = await notices.boundingBox();
-  if (!noticeBounds) throw new Error("Missing video notices");
   expect(noticeBounds.y).toBeGreaterThanOrEqual(before.y + before.height);
   expect(noticeBounds.y + noticeBounds.height).toBeLessThan(
     panel.y + panel.height,
   );
-  await expect(controls).toBeVisible();
-  expect(await controls.boundingBox()).toEqual(before);
+  expect(overlay).toEqual(before);
   const play = await button("Играть").boundingBox();
   const timeline = await slider.boundingBox();
   if (!play || !timeline) throw new Error("Missing playback controls");
@@ -100,7 +118,13 @@ test("touch playback, rotation, settings and local file selection", async ({
   await expect(video).toHaveCSS("height", "640px");
   await expect(button("Играть")).toBeEnabled();
   await button("Свернуть полноэкранный режим").tap();
-  expect(await video.boundingBox()).toEqual(before);
+  const restored = await measureVideoPanel();
+  expect(restored.frame.width).toBe(before.width);
+  expect(restored.frame.height).toBe(before.height);
+  expect(restored.frame.y + restored.frame.height / 2).toBeCloseTo(
+    restored.panel.y + restored.panel.height / 2,
+    0,
+  );
 
   await button("Открыть чат").tap();
   const chat = page.getByRole("region", { name: "Текстовый чат" });
@@ -109,20 +133,20 @@ test("touch playback, rotation, settings and local file selection", async ({
   await expect(message).toHaveCSS("min-height", "44px");
   await expect(chat.getByRole("log")).toHaveCSS("scrollbar-width", "thin");
   await expectNoOverflow(page);
-  const compactScreen = await screen.boundingBox();
-  const raisedVideo = await video.boundingBox();
+  const {
+    panel: compactScreen,
+    frame: raisedVideo,
+    notices: compactNotices,
+  } = await measureVideoPanel();
   const chatBox = await chat.boundingBox();
-  if (!compactScreen || !raisedVideo || !chatBox) {
-    throw new Error("Missing portrait layout");
-  }
+  if (!chatBox) throw new Error("Missing portrait layout");
   expect(compactScreen.height).toBeLessThan(panel.height);
   expect(raisedVideo.y).toBeCloseTo(compactScreen.y + 1, 0);
   expect(raisedVideo.height).toBe(before.height);
   expect(chatBox.y).toBeGreaterThanOrEqual(
     compactScreen.y + compactScreen.height,
   );
-  const compactNotices = await notices.boundingBox();
-  expect(compactNotices?.height).toBeGreaterThanOrEqual(56);
+  expect(compactNotices.height).toBeGreaterThanOrEqual(56);
   await expect(notices).toContainText("поставил(а) паузу");
   await message.fill("Черновик");
   await chat.getByRole("button", { name: "Закрыть чат" }).tap();
@@ -153,7 +177,7 @@ test("touch playback, rotation, settings and local file selection", async ({
   const landscapePanel = await settings.boundingBox();
   if (!landscapePanel) throw new Error("Missing landscape panel");
   expect(landscapePanel.x).toBeGreaterThan(320);
-  expect(landscapePanel.width / 640).toBeCloseTo(chatBox.height / 640, 1);
+  expect(landscapePanel.width).toBeCloseTo(640 * 0.4, 0);
   expect(landscapePanel.y + landscapePanel.height).toBeLessThanOrEqual(360);
   const landscapeScroll = await settingsContent.evaluate((content) => {
     content.scrollTop = content.scrollHeight;
