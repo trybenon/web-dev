@@ -14,7 +14,16 @@ export function createVoiceMixer(
   const participantVolumes = new Map<string, number>();
 
   const output = context.createGain();
-  output.connect(destination);
+  // когда говорят все сразу, сумма голосов выходит за 1, и звук хрипит.
+  // Ограничитель прижимает только громкое, тихий голос проходит как был
+  const limiter = context.createDynamicsCompressor();
+  limiter.threshold.value = -3;
+  limiter.knee.value = 0;
+  limiter.ratio.value = 20;
+  limiter.attack.value = 0.003;
+  limiter.release.value = 0.25;
+  output.connect(limiter);
+  limiter.connect(destination);
 
   function applyVolume(gain: GainNode, value: number): void {
     const now = context.currentTime;
@@ -82,6 +91,7 @@ export function createVoiceMixer(
     }
 
     output.disconnect();
+    limiter.disconnect();
     participantVolumes.clear();
   }
 

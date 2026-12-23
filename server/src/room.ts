@@ -152,7 +152,7 @@ export class Room {
   join(peerId: PeerId, name: string, sessionToken: string): Outbound[] {
     if (this.members.has(peerId)) return [];
     if (this.members.size >= this.config.maxPeers) {
-      return [error(peerId, "room_full", "В комнате уже четыре участника")];
+      return [error(peerId, "room_full", "В комнате нет свободных мест")];
     }
     const member: Member = {
       peerId,

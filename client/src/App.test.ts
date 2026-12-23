@@ -431,7 +431,7 @@ describe("App", () => {
   });
 
   it.each([
-    [STUB_ROOM_IDS.full, "Комната заполнена. В ней уже четыре участника."],
+    [STUB_ROOM_IDS.full, "Комната заполнена: в ней помещается 8 человек."],
     [STUB_ROOM_IDS.missing, "Комната не найдена. Проверьте ссылку."],
   ])("shows the join error for room %s", async (roomId, message) => {
     window.history.replaceState(null, "", `/?room=${roomId}`);

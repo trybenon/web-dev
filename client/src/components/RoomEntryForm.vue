@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { NameSchema, RoomIdSchema } from "@watch-together/shared";
+import { LIMITS, NameSchema, RoomIdSchema } from "@watch-together/shared";
 import { computed, ref } from "vue";
 import { useRoomStore } from "../useRoomStore.ts";
 
@@ -32,7 +32,7 @@ const errorText = computed(() => {
         ? "Комната, в которой вы были, уже закрыта."
         : "Комната не найдена. Проверьте ссылку.";
     case "room_full":
-      return "Комната заполнена. В ней уже четыре участника.";
+      return `Комната заполнена: в ней помещается ${LIMITS.maxPeers} человек.`;
     case "rate_limited":
       return "Слишком много попыток. Попробуйте чуть позже.";
     default:

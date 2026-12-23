@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Room, type Outbound } from "./room.js";
 import {
+  LIMITS,
   clientExamples,
   ServerMessageSchema,
   type Presence,
@@ -113,13 +114,13 @@ describe("Room: вход и выход", () => {
     expect(roomWith(1).join("p1", "P1", "token-1")).toEqual([]);
   });
 
-  it("пятый участник получает room_full", () => {
-    const room = roomWith(4);
-    const out = room.join("p5", "P5", "token-5");
+  it("лишний участник получает room_full", () => {
+    const room = roomWith(LIMITS.maxPeers);
+    const out = room.join("extra", "Лишний", "token-extra");
     expect(out).toMatchObject([
-      { to: "p5", msg: { type: "error", payload: { code: "room_full" } } },
+      { to: "extra", msg: { type: "error", payload: { code: "room_full" } } },
     ]);
-    expect(room.size).toBe(4);
+    expect(room.size).toBe(LIMITS.maxPeers);
   });
 
   it("выход: всем room:peer_left; выход незнакомца — пустой список", () => {

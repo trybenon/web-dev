@@ -63,7 +63,7 @@ const participants = computed(() =>
 </script>
 
 <template>
-  <h2 class="participant-list-title">Участники</h2>
+  <h2 class="participant-list-title">Участники: {{ peers.length }}</h2>
 
   <ul class="participant-list">
     <li

@@ -217,7 +217,7 @@ export function createStubSyncClient(options: StubOptions = {}): SyncClient {
           return;
         }
         if (roomId === STUB_ROOM_IDS.full) {
-          fail("room_full", "В комнате уже 4 участника");
+          fail("room_full", "В комнате нет свободных мест");
           return;
         }
         update({
