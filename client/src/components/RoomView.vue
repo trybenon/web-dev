@@ -32,7 +32,7 @@ import changeVideoIcon from "../assets/room/changeFileIcon.svg";
 
 import AudioFixPanel from "./AudioFixPanel.vue";
 import type { FixMethod } from "../media/audio-fix";
-import { findFix, type FixOffer } from "../media/fix-offer";
+import { containerIsBad, findFix, type FixOffer } from "../media/fix-offer";
 import { useAudioFix } from "../media/useAudioFix";
 import { checkFile } from "../media/check-file";
 import { fileCheckMessage } from "../media/file-check-message";
@@ -57,6 +57,8 @@ const isAudioChecking = ref(false);
 const audioFix = useAudioFix();
 /** Что предлагаем исправить; «Оставить как есть» убирает предложение. */
 const fixOffer = shallowRef<FixOffer | null>(null);
+/** На таком файле плеер встанет при перемотке, пока фильм не подготовлен. */
+const playerWillStall = ref(false);
 /** Склейка не вышла — остаётся копия, но только с согласия. */
 const fixMethod = ref<FixMethod>("link");
 
@@ -64,6 +66,7 @@ watch(selectedVideo, async (selection, _, onCleanup) => {
   audioCheckMessage.value = null;
   isAudioChecking.value = false;
   fixOffer.value = null;
+  playerWillStall.value = false;
   fixMethod.value = "link";
 
   if (selection?.kind !== "local") return;
@@ -83,10 +86,9 @@ watch(selectedVideo, async (selection, _, onCleanup) => {
         result.probe,
       );
       const video = document.createElement("video");
-      fixOffer.value = findFix(
-        result,
-        (type) => video.canPlayType(type) !== "",
-      );
+      const canPlay = (type: string) => video.canPlayType(type) !== "";
+      fixOffer.value = findFix(result, canPlay);
+      playerWillStall.value = containerIsBad(result, canPlay);
     }
   } catch {
     if (!cancelled) {
@@ -129,6 +131,7 @@ watch(
       fixOffer.value?.reason === "container" ? "Фильм готов" : "Звук исправлен",
     );
     fixOffer.value = null;
+    playerWillStall.value = false;
     audioCheckMessage.value = null;
   },
 );
@@ -315,6 +318,7 @@ watch(
     () => source.value?.rev,
     () => roomStore.connection,
     () => roomStore.room?.roomId,
+    playerWillStall,
   ],
   ([offer]) => {
     if (
@@ -335,9 +339,14 @@ watch(
     proposalPending.value = false;
     sourceError.value = null;
     const result = compareFingerprints(offer, currentSource);
-    if (result.kind !== "incomparable") {
-      roomStore.reportSourceMatch(currentSource.rev, result.kind === "match");
-    }
+    if (result.kind === "incomparable") return;
+    const matches = result.kind === "match";
+    // null — «ещё не готов»: барьер такого участника не ждёт, а остальные
+    // видят «Подождать». Иначе каждая перемотка стоила бы комнате 10 секунд
+    roomStore.reportSourceMatch(
+      currentSource.rev,
+      matches && playerWillStall.value ? null : matches,
+    );
   },
   { flush: "post" },
 );

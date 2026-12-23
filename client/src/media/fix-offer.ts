@@ -36,12 +36,13 @@ function videoPlaysInMp4(info: FileInfo, canPlay: CanPlay): boolean {
 }
 
 /** MKV, который этот браузер не откроет или не сможет перематывать. */
-function containerIsBad(
-  { browser, probe }: FileCheck,
-  info: FileInfo,
+export function containerIsBad(
+  { browser, info, probe }: FileCheck,
   canPlay: CanPlay,
 ): boolean {
-  if (info.container !== "mkv" || !videoPlaysInMp4(info, canPlay)) return false;
+  if (info?.container !== "mkv" || !videoPlaysInMp4(info, canPlay)) {
+    return false;
+  }
   // Safari и Firefox до версии 145 не открывают MKV вообще
   if (probe === "playback-failed") return true;
   // Firefox теряет картинку при перемотке HEVC в MKV (bugzilla 2091293)
@@ -73,7 +74,7 @@ export function findFix(check: FileCheck, canPlay: CanPlay): FixOffer | null {
     tracks.length > 0 ? { reason, tracks } : null;
 
   const tracks = fixTracks(browser, info, canPlay);
-  if (containerIsBad(check, info, canPlay)) return offer("container", tracks);
+  if (containerIsBad(check, canPlay)) return offer("container", tracks);
 
   // само видео не идёт: новый звук его не починит
   if (probe === "playback-failed" || probe === "no-picture") return null;

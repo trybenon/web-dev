@@ -56,7 +56,9 @@ export function peerStatus(peer: PeerView): PeerStatus | null {
 }
 
 /**
- * Кого из других участников стоит подождать: грузится, отстал или сдался.
+ * Кого из других участников стоит подождать: грузится, отстал, сдался или
+ * застрял в перемотке. Обычная перемотка сразу ставит плеер на место комнаты,
+ * поэтому отставание растёт, только если она не заканчивается.
  * Тех, чей файл точно не совпал с общим, «Подождать» не дождётся: барьер их
  * пропускает (room.ts, holds). Кто ещё не сверил файл — ждём: у новичка
  * видео уже грузится, а сверка придёт только вместе с метаданными.
@@ -68,6 +70,9 @@ export function laggingPeers(room: RoomView, source?: SourceView): PeerView[] {
   return room.peers.filter((peer) => {
     if (peer.peerId === room.you || mismatched(peer.peerId)) return false;
     const kind = peerStatus(peer)?.kind;
+    if (kind === "seeking") {
+      return (peer.presence?.deviationMs ?? 0) >= BEHIND_FROM_MS;
+    }
     return kind === "loading" || kind === "behind" || kind === "failed";
   });
 }

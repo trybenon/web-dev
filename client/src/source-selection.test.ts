@@ -205,6 +205,39 @@ describe("исправление звука", () => {
     );
   });
 
+  it("Firefox встанет на HEVC в MKV: до подготовки комната нас не ждёт", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue(
+      "probably",
+    );
+    vi.mocked(checkFile).mockResolvedValue({
+      ...silentFilm,
+      browser: "firefox",
+      info: { ...silentFilm.info!, videoCodecString: "hvc1.2.4.L120.90" },
+    });
+    vi.mocked(fixAudio).mockResolvedValue({ url: "/film/1.mp4", remove });
+    const report = vi.spyOn(client, "reportSourceMatch");
+    const reported = () => report.mock.lastCall?.[1];
+    const press = async (text: string) => {
+      const buttons = app.findAll(".audio-fix button");
+      await buttons.find((button) => button.text() === text)!.trigger("click");
+      await vi.advanceTimersByTimeAsync(latencyMs);
+    };
+    await enterRoom();
+    await chooseFile("film.mkv");
+    expect(reported()).toBeNull();
+
+    // предложение спрятали, но плеер от этого не починился
+    await press("Оставить как есть");
+    expect(app.find(".audio-fix").exists()).toBe(false);
+    expect(reported()).toBeNull();
+
+    await app.get('button[aria-label="Сменить видео"]').trigger("click");
+    await chooseFile("film.mkv");
+    await press("Подготовить фильм");
+    expect(app.get("video").attributes("src")).toBe("/film/1.mp4");
+    expect(reported()).toBe(true);
+  });
+
   it("склейка не вышла — копию делаем только после согласия", async () => {
     vi.mocked(checkFile).mockResolvedValueOnce(silentFilm);
     vi.mocked(fixAudio)
@@ -517,7 +550,7 @@ it("invalidates a previous positive check when the file is removed", async () =>
   expect(client.getState().source.checks).toEqual([]);
   await app.get('button[aria-label="Настройки"]').trigger("click");
   expect(app.get(".participant-list-source").attributes("aria-label")).toBe(
-    "Ещё не сверял",
+    "Файл ещё не готов",
   );
 });
 it("returns to selection when mismatch consent is declined", async () => {
