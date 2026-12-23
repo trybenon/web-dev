@@ -138,9 +138,8 @@ describe("RoomChat", () => {
       });
       expect(retriedMessage).toEqual(firstMessage);
       expect(chat.findAll("li")).toHaveLength(1);
-      expect(chat.get(".room-chat-sent").attributes("aria-label")).toBe(
-        "Отправлено",
-      );
+      expect(chat.get("li").classes()).toContain("room-chat-own");
+      expect(chat.find('button[type="button"]').exists()).toBe(false);
     } finally {
       chat.unmount();
       vi.useRealTimers();
@@ -168,7 +167,8 @@ describe("RoomChat", () => {
 
       expect(chat.findAll("li")).toHaveLength(1);
       expect(chat.get(".room-chat-message-text").text()).toBe("привет");
-      expect(chat.get("li strong").text()).toBe("Влад:");
+      expect(chat.get("li strong").text()).toBe("Влад");
+      expect(chat.get("li").classes()).not.toContain("room-chat-own");
     } finally {
       chat.unmount();
     }

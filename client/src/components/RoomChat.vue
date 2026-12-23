@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch, nextTick } from "vue";
 import { useMediaConnection } from "../livekit/connection";
 import { prepareChatText } from "../livekit/chat-message";
 import {
@@ -10,6 +10,7 @@ import {
 
 const props = defineProps<{
   peers?: readonly { peerId: string; name: string }[];
+  open?: boolean;
 }>();
 const media = useMediaConnection();
 const draft = ref("");
@@ -21,6 +22,25 @@ interface ChatEntry extends IncomingChatMessage {
 }
 
 const messages = ref<ChatEntry[]>([]);
+
+const messageList = ref<HTMLUListElement | null>(null);
+
+watch([messages, () => props.open], ([entries, open], [previous, wasOpen]) => {
+  const list = messageList.value;
+  if (!open || !list) return;
+
+  const nearBottom =
+    list.scrollHeight - list.scrollTop - list.clientHeight <= 48;
+  const last = entries.at(-1);
+  const ownNewMessage = last !== previous.at(-1) && last?.status === "sending";
+
+  if (wasOpen && !nearBottom && !ownNewMessage) return;
+
+  void nextTick(() => {
+    if (props.open) list.scrollTop = list.scrollHeight;
+  });
+});
+
 const sending = ref(false);
 
 const SEND_INTERVAL_MS = 1_000;
@@ -136,22 +156,16 @@ function submit(): void {
       }}
     </p>
 
-    <ul role="log" aria-label="Сообщения">
+    <ul role="log" aria-label="Сообщения" ref="messageList">
       <li
         v-for="message in messages"
         :key="`${message.senderIdentity}:${message.messageId}`"
+        :class="{ 'room-chat-own': message.status !== 'received' }"
       >
-        <strong>{{ message.senderName }}:</strong>{{ " " }}
+        <strong class="room-chat-author">{{ message.senderName }}</strong>
         <span class="room-chat-message-text">{{ message.text }}</span>
         <small v-if="message.status === 'sending'"> — Отправляется…</small>
-        <span
-          v-else-if="message.status === 'sent'"
-          class="room-chat-sent"
-          role="img"
-          aria-label="Отправлено"
-          title="Отправлено"
-          >✓</span
-        >
+
         <template v-else-if="message.status === 'failed'">
           <small> — Не отправлено</small>
           <button
@@ -167,7 +181,26 @@ function submit(): void {
 
     <form @submit.prevent="submit">
       <input v-model="draft" aria-label="Сообщение" placeholder="Сообщение" />
-      <button type="submit" :disabled="!canSend">Отправить</button>
+      <button
+        type="submit"
+        :disabled="!canSend"
+        aria-label="Отправить"
+        title="Отправить"
+      >
+        <svg
+          aria-hidden="true"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M12 19V5M5 12l7-7 7 7" />
+        </svg>
+      </button>
     </form>
   </section>
 </template>

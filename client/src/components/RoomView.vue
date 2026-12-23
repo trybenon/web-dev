@@ -603,15 +603,41 @@ onBeforeUnmount(() => {
             </el-button>
           </el-tooltip>
 
-          <el-button
+          <el-tooltip
             v-if="room"
-            class="room-view-chat-trigger"
-            native-type="button"
-            :aria-expanded="chatOpen"
-            @click="sidePanel = chatOpen ? null : 'chat'"
+            :content="chatOpen ? 'Закрыть чат' : 'Открыть чат'"
+            placement="top"
+            :show-arrow="false"
+            popper-class="room-toolbar-tooltip"
           >
-            Чат
-          </el-button>
+            <span class="room-view-action-trigger">
+              <el-button
+                class="room-view-action"
+                :class="{ 'room-view-action-open': chatOpen }"
+                native-type="button"
+                :aria-label="chatOpen ? 'Закрыть чат' : 'Открыть чат'"
+                :aria-expanded="chatOpen"
+                @click="sidePanel = chatOpen ? null : 'chat'"
+              >
+                <svg
+                  aria-hidden="true"
+                  width="32"
+                  height="32"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="var(--accent)"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z"
+                  />
+                  <path d="M8 9h8M8 13h5" />
+                </svg>
+              </el-button>
+            </span>
+          </el-tooltip>
 
           <el-tooltip
             content="Настройки"
@@ -638,6 +664,7 @@ onBeforeUnmount(() => {
     <RoomChat
       v-if="room"
       v-show="chatOpen"
+      :open="chatOpen"
       :key="room.roomId"
       :peers="room.peers"
     />

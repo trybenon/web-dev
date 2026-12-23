@@ -20,34 +20,36 @@
 }
 
 .room-chat ul {
-  flex: 1 1 12rem;
+  flex: 1 1 0;
   min-height: 0;
-  max-height: 50svh;
   margin: 0;
   padding: 0;
   overflow-y: auto;
   list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent-border) transparent;
 }
 
 .room-chat li {
-  position: relative;
-  margin-block-end: 4px;
-  padding: 5px 8px;
-  border-radius: 6px;
+  width: fit-content;
+  max-width: 85%;
+  box-sizing: border-box;
+  margin-block-end: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
   background: var(--bg);
   overflow-wrap: anywhere;
 }
 
-.room-chat li:has(.room-chat-sent) {
-  padding-inline-end: 32px;
+.room-chat li.room-chat-own {
+  margin-inline-start: auto;
+  background: var(--accent-bg);
 }
 
-.room-chat-sent {
-  position: absolute;
-  inset-block-start: 5px;
-  inset-inline-end: 8px;
+.room-chat-author {
+  display: block;
   color: var(--text);
-  font-size: 0.8em;
+  font-size: 0.75em;
 }
 
 .room-chat form {
@@ -88,6 +90,14 @@
 .room-chat button:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+.room-chat form button[type="submit"] {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  padding: 0;
 }
 
 .room-chat small {
