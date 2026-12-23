@@ -20,6 +20,9 @@ const FILM_MP4 = "e2e/fixtures/silent-ac3.mp4";
 /** VP9 и Opus: и то и другое браузер играет, мешать может только сам MKV. */
 const FILM_OPUS = "e2e/fixtures/opus.mkv";
 
+/** Перекодирование грузит процессор: на медленной машине CI идёт дольше. */
+const FIX_TIMEOUT_MS = 15_000;
+
 const FIREFOX =
   "Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0";
 const SAFARI =
@@ -127,7 +130,9 @@ test("исправленный звук появляется посреди пр
 
   const silentUrl = await video(a).getAttribute("src");
   await a.getByRole("button", { name: "Исправить звук" }).click();
-  await expect(a.getByText("Звук исправлен")).toBeVisible();
+  await expect(a.getByText("Звук исправлен")).toBeVisible({
+    timeout: FIX_TIMEOUT_MS,
+  });
   await expect(video(a)).not.toHaveAttribute("src", silentUrl!);
   await expect(panel(a)).toHaveCount(0);
 
@@ -138,7 +143,8 @@ test("исправленный звук появляется посреди пр
   await expect
     .poll(async () => Math.abs(await gapMs(a, b)), { timeout: 10_000 })
     .toBeLessThan(500);
-  expect((await sample(a)).paused).toBe(false);
+  // перед стартом плеер на миг встаёт на нужное место и ждёт общей команды
+  await expect.poll(async () => (await sample(a)).paused).toBe(false);
   await expect(video(b)).toHaveAttribute("data-pauses", "0");
   await expect(a.locator(".room-view-source-confirmation")).toHaveCount(0);
   // видео осталось в исходном файле: на диск ничего не записали
@@ -153,7 +159,9 @@ test("MP4 тоже чиним без копии", async ({ page }) => {
   await createRoom(page, "Первый");
   await chooseFilm(page, FILM_MP4);
   await page.getByRole("button", { name: "Исправить звук" }).click();
-  await expect(page.getByText("Звук исправлен")).toBeVisible();
+  await expect(page.getByText("Звук исправлен")).toBeVisible({
+    timeout: FIX_TIMEOUT_MS,
+  });
   await playWithSound(page);
   expect(await storedCopies(page)).toEqual([]);
 });
@@ -168,7 +176,9 @@ test.describe("Firefox", () => {
     await createRoom(page, "Первый");
     await chooseFilm(page);
     await page.getByRole("button", { name: "Исправить звук" }).click();
-    await expect(page.getByText("Звук исправлен")).toBeVisible();
+    await expect(page.getByText("Звук исправлен")).toBeVisible({
+      timeout: FIX_TIMEOUT_MS,
+    });
     await expect(video(page)).toHaveAttribute("src", /^\/film\/.+\.mp4$/);
     await playWithSound(page);
     expect(await storedCopies(page)).toEqual([]);
@@ -191,7 +201,9 @@ test.describe("Safari", () => {
     await createRoom(page, "Первый");
     await page.locator('input[type="file"]').first().setInputFiles(FILM_OPUS);
     await page.getByRole("button", { name: "Подготовить фильм" }).click();
-    await expect(page.getByText("Фильм готов")).toBeVisible();
+    await expect(page.getByText("Фильм готов")).toBeVisible({
+      timeout: FIX_TIMEOUT_MS,
+    });
     await expect(video(page)).toHaveAttribute("src", /^\/film\/.+\.mp4$/);
     await playWithSound(page);
     expect(await storedCopies(page)).toEqual([]);
@@ -218,7 +230,9 @@ test("склейка не вышла: копию делаем с согласи�
   expect(await storedCopies(page)).toEqual([]);
 
   await page.getByRole("button", { name: "Сделать копию" }).click();
-  await expect(page.getByText("Звук исправлен")).toBeVisible();
+  await expect(page.getByText("Звук исправлен")).toBeVisible({
+    timeout: FIX_TIMEOUT_MS,
+  });
   expect(await storedCopies(page)).toHaveLength(1);
   await playWithSound(page);
 
