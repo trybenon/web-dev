@@ -145,6 +145,11 @@ function handlePointerDown(event: PointerEvent) {
   if (event.pointerType === "touch") showControls(event);
 }
 
+function handlePointerLeave(event: PointerEvent) {
+  // Сенсорный указатель уходит сразу после тапа. Кнопки скрываются по таймеру.
+  if (event.pointerType !== "touch") hideControls();
+}
+
 const playback = computed(() => roomStore.state.playback);
 const isPaused = computed(() => playback.value?.status === "paused");
 const hold = computed(() => roomStore.state.hold);
@@ -564,7 +569,7 @@ defineExpose({ unlockPlayer });
     aria-label="Видеоплеер"
     @pointerdown="handlePointerDown"
     @mousemove="showControls"
-    @mouseleave="hideControls"
+    @pointerleave="handlePointerLeave"
     @click="releaseScreenClickFocus"
   >
     <video

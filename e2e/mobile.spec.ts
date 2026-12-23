@@ -27,11 +27,15 @@ test("touch playback, rotation, settings and local file selection", async ({
   await expectNoOverflow(page);
   await button("Смотреть демо").tap();
   const video = page.locator(".room-player video");
+  const controls = page.locator(".room-view-player-controls");
   await expect(button("Играть")).toBeEnabled();
   await button("Играть").tap();
+  await expect(button("Пауза")).toBeVisible();
   const position = () =>
     video.evaluate((el: HTMLVideoElement) => el.currentTime);
   await expect.poll(position).toBeGreaterThan(0);
+  await expect(controls).toBeHidden();
+  await video.tap({ position: { x: 20, y: 60 } });
   await button("Пауза").tap();
   await expect(button("Играть")).toBeVisible();
 
@@ -80,7 +84,6 @@ test("touch playback, rotation, settings and local file selection", async ({
   expect(noticeBounds.y + noticeBounds.height).toBeLessThan(
     panel.y + panel.height,
   );
-  const controls = page.locator(".room-view-player-controls");
   await expect(controls).toBeVisible();
   expect(await controls.boundingBox()).toEqual(before);
   const play = await button("Играть").boundingBox();
