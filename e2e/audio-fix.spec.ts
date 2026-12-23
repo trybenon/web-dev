@@ -1,10 +1,19 @@
 /**
- * «Исправить звук» от начала до конца: настоящий MKV со звуком AC-3, который
+ * «Исправить звук» от начала до конца: настоящий фильм со звуком AC-3, который
  * браузер не играет, настоящая переделка в воркере и подмена в комнате.
+ * Чиним склейкой, без копии на диске. Не вышло — копией, но сначала спросив.
  */
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import {
+  expect,
+  test,
+  type Browser,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 const FILM = "e2e/fixtures/silent-ac3.mkv";
+const FILM_MP4 = "e2e/fixtures/silent-ac3.mp4";
 
 const video = (page: Page) => page.locator(".room-player video");
 const panel = (page: Page) => page.locator(".audio-fix");
@@ -53,9 +62,24 @@ async function openPage(browser: Browser, url: string): Promise<Page> {
   return page;
 }
 
-async function chooseFilm(page: Page): Promise<void> {
-  await page.locator('input[type="file"]').first().setInputFiles(FILM);
+async function createRoom(page: Page, name: string): Promise<void> {
+  await page.getByRole("textbox", { name: "Имя", exact: true }).fill(name);
+  await page.getByRole("button", { name: "Создать комнату" }).click();
+}
+
+type Film = Parameters<Locator["setInputFiles"]>[0];
+
+async function chooseFilm(page: Page, film: Film = FILM): Promise<void> {
+  await page.locator('input[type="file"]').first().setInputFiles(film);
   await expect(panel(page)).toContainText("русский · Dolby Digital");
+}
+
+async function playWithSound(page: Page): Promise<void> {
+  await page.locator(".room-player").hover();
+  await page.getByRole("button", { name: "Играть", exact: true }).click();
+  await expect
+    .poll(async () => (await sample(page)).audioBytes, { timeout: 10_000 })
+    .toBeGreaterThan(0);
 }
 
 test("исправленный звук появляется посреди просмотра, комната не встаёт", async ({
@@ -64,8 +88,7 @@ test("исправленный звук появляется посреди пр
   test.setTimeout(60_000);
 
   const a = await openPage(browser, "/");
-  await a.getByRole("textbox", { name: "Имя", exact: true }).fill("Первый");
-  await a.getByRole("button", { name: "Создать комнату" }).click();
+  await createRoom(a, "Первый");
   await chooseFilm(a);
   await a.getByRole("button", { name: "Скопировать ссылку" }).click();
   const invite = await a.evaluate(() => navigator.clipboard.readText());
@@ -108,14 +131,49 @@ test("исправленный звук появляется посреди пр
   expect((await sample(a)).paused).toBe(false);
   await expect(video(b)).toHaveAttribute("data-pauses", "0");
   await expect(a.locator(".room-view-source-confirmation")).toHaveCount(0);
-  expect(await storedCopies(a)).toHaveLength(1);
-
-  // вышел из комнаты — копия удалена
-  await a.getByRole("button", { name: "Выйти" }).click();
-  await expect.poll(() => storedCopies(a)).toEqual([]);
+  // видео осталось в исходном файле: на диск ничего не записали
+  expect(await storedCopies(a)).toEqual([]);
 
   // играющее видео в забытом окне отнимало бы процессор у следующих тестов
   for (const page of [a, b]) await page.context().close();
+});
+
+test("MP4 тоже чиним без копии", async ({ page }) => {
+  await page.goto("/");
+  await createRoom(page, "Первый");
+  await chooseFilm(page, FILM_MP4);
+  await page.getByRole("button", { name: "Исправить звук" }).click();
+  await expect(page.getByText("Звук исправлен")).toBeVisible();
+  await playWithSound(page);
+  expect(await storedCopies(page)).toEqual([]);
+});
+
+test("склейка не вышла: копию делаем с согласия и удаляем при выходе", async ({
+  page,
+}) => {
+  // дыра посреди файла, как в недокачанном торренте
+  const film = readFileSync(FILM);
+  const middle = Math.floor(film.length / 2);
+  film.fill(0, middle, middle + 30_000);
+
+  await page.goto("/");
+  await createRoom(page, "Первый");
+  await chooseFilm(page, {
+    name: "дырявый.mkv",
+    mimeType: "video/x-matroska",
+    buffer: film,
+  });
+  await page.getByRole("button", { name: "Исправить звук" }).click();
+  await expect(panel(page)).toContainText("Без копии исправить не получилось");
+  expect(await storedCopies(page)).toEqual([]);
+
+  await page.getByRole("button", { name: "Сделать копию" }).click();
+  await expect(page.getByText("Звук исправлен")).toBeVisible();
+  expect(await storedCopies(page)).toHaveLength(1);
+  await playWithSound(page);
+
+  await page.getByRole("button", { name: "Выйти" }).click();
+  await expect.poll(() => storedCopies(page)).toEqual([]);
 });
 
 test("копию от закрытой вкладки убирает следующий запуск", async ({ page }) => {
