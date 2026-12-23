@@ -5,6 +5,7 @@ import ElementPlus from "element-plus";
 import { createPinia, disposePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App.vue";
+import { track } from "./analytics";
 import RoomEntryForm from "./components/RoomEntryForm.vue";
 import {
   createPlayerBridge,
@@ -12,6 +13,12 @@ import {
   createSyncClient,
   STUB_ROOM_IDS,
 } from "./sync";
+
+vi.mock("./analytics", () => ({
+  track: vi.fn(),
+  needsAnalyticsConsent: () => false,
+  setAnalyticsConsent: vi.fn(),
+}));
 
 vi.mock("./sync", async (importOriginal) => {
   const sync = await importOriginal<typeof import("./sync")>();
@@ -218,8 +225,13 @@ describe("App", () => {
 
     await app.get('button[aria-label="Играть"]').trigger("click");
     expect(play).toHaveBeenCalledExactlyOnceWith();
+    expect(track).toHaveBeenCalledExactlyOnceWith("room_created");
 
     await vi.advanceTimersByTimeAsync(latencyMs + holdMs);
+    expect(vi.mocked(track).mock.calls).toEqual([
+      ["room_created"],
+      ["playback_started"],
+    ]);
     await app.get('button[aria-label="Пауза"]').trigger("click");
     expect(pause).toHaveBeenCalledExactlyOnceWith();
   });
@@ -417,6 +429,7 @@ describe("App", () => {
 
     await submitName(app, "Семён");
     expect(joinRoom).toHaveBeenCalledWith("test-room", "Семён");
+    expect(track).toHaveBeenCalledExactlyOnceWith("room_joined_by_link");
     await app.get('button[aria-label="Настройки"]').trigger("click");
 
     const settings = app.get('[aria-label="Настройки комнаты"]');
@@ -441,6 +454,7 @@ describe("App", () => {
     await submitName(app, "Семён");
 
     expect(app.get('[role="alert"]').text()).toBe(message);
+    expect(track).not.toHaveBeenCalled();
     expect(app.find("form").exists()).toBe(true);
   });
 
@@ -477,6 +491,7 @@ describe("App", () => {
 
       await vi.advanceTimersByTimeAsync(latencyMs * 2);
       expect(joinRoom).toHaveBeenCalledWith("test-room", "Семён", "t1");
+      expect(track).not.toHaveBeenCalled();
       expect(app.text()).not.toContain("Возвращаемся");
       expect(app.get(".room-view").attributes("style") ?? "").not.toContain(
         "display: none",

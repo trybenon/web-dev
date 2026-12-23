@@ -9,6 +9,10 @@ import "element-plus/theme-chalk/dark/css-vars.css";
 import "./styles/index.css";
 
 import App from "./App.vue";
+import { initAnalytics } from "./analytics";
+import { captureRoomInvitation } from "./room-invite";
+
+captureRoomInvitation();
 
 const app = createApp(App);
 
@@ -26,4 +30,5 @@ if (dsn) {
     beforeSend: sanitizeErrorEvent,
   });
 }
+initAnalytics();
 app.mount("#root");

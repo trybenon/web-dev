@@ -79,6 +79,7 @@ jobs:
         env:
           APP_IMAGE: ${{ steps.version.outputs.image }}:${{ github.sha }}
           APP_RELEASE: ${{ github.sha }}
+          VITE_YM_ID: ${{ secrets.VITE_YM_ID }}
           BUGSINK_DSN: ${{ secrets.BUGSINK_DSN }}
           BUGSINK_URL: ${{ vars.BUGSINK_URL }}
           BUGSINK_PROJECT: ${{ vars.BUGSINK_PROJECT }}

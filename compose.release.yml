@@ -4,6 +4,7 @@ services:
     build:
       args:
         APP_BUILD_STAGE: release-upload
+        VITE_YM_ID: ${VITE_YM_ID:-}
         APP_RELEASE: ${APP_RELEASE:?Set the full commit SHA}
         BUGSINK_DSN: ${BUGSINK_DSN:?Set the Bugsink DSN}
         BUGSINK_URL: ${BUGSINK_URL:?Set the Bugsink URL}

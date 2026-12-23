@@ -18,6 +18,7 @@ import generatedDemoFingerprint from "../media/demo-fingerprint.json";
 import { compareFingerprints, fingerprintFile } from "../media/fingerprint";
 import { useLeaveWarning } from "../useLeaveWarning";
 import { useRoomStore } from "../useRoomStore";
+import { track } from "../analytics";
 
 import RoomVoiceControls from "./RoomVoiceControls.vue";
 
@@ -169,6 +170,7 @@ const videoUrl = computed(() => {
 watch(
   () => audioFix.state.value.status,
   (status) => {
+    if (status === "running") track("audio_fix_started");
     if (status === "needs-copy") fixMethod.value = "copy";
     if (status !== "done") return;
     // нет предложения — фильм вернулся после F5 уже исправленным
@@ -205,6 +207,11 @@ function setSelectedVideo(next: SelectedVideo | null): void {
 function selectFile(file: File): void {
   const url = URL.createObjectURL(file);
   setSelectedVideo({ kind: "local", file, url });
+}
+
+function chooseOwnFile(file: File): void {
+  selectFile(file);
+  track("own_file_chosen");
 }
 
 function selectDemo(): void {
@@ -497,6 +504,52 @@ const collapsibleSourceNotice = computed(
     roomStore.connection === "online" &&
     !proposalPending.value,
 );
+const reportedMismatches = new Set<string>();
+watch(
+  [
+    collapsibleSourceNotice,
+    selectedVideo,
+    () => props.room?.roomId,
+    () => source.value?.rev,
+    localFingerprint,
+  ],
+  ([visible, selection, roomId, rev, fingerprint]) => {
+    if (
+      !visible ||
+      selection?.kind !== "local" ||
+      !roomId ||
+      rev === undefined ||
+      !fingerprint
+    )
+      return;
+
+    const key =
+      "watch-together:file-mismatch:" +
+      JSON.stringify([
+        roomId,
+        rev,
+        fingerprint.v,
+        fingerprint.sizeBytes,
+        fingerprint.sampleBytes,
+        fingerprint.samples,
+      ]);
+    if (reportedMismatches.has(key)) return;
+
+    try {
+      if (window.sessionStorage.getItem(key) !== null) return;
+    } catch {
+      // Если хранилище недоступно, используем память страницы.
+    }
+
+    if (!track("file_mismatch")) return;
+    reportedMismatches.add(key);
+    try {
+      window.sessionStorage.setItem(key, "1");
+    } catch {
+      // Повтор в этой же странице всё равно подавит Set.
+    }
+  },
+);
 const warningElapsed = ref(false);
 const warningHovered = ref(false);
 const warningFocused = ref(false);
@@ -609,7 +662,7 @@ onBeforeUnmount(() => {
         </p>
         <RoomVideoSelection
           v-else-if="room && !videoUrl && !isFilmHeld"
-          @select-file="selectFile"
+          @select-file="chooseOwnFile"
           @select-demo="selectDemo"
         />
 

@@ -2,12 +2,15 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { useMediaConnection } from "./livekit/connection";
+import { track } from "./analytics";
 import RoomChat from "./components/RoomChat.vue";
 
 const transport = vi.hoisted(() => ({
   send: vi.fn(),
   listen: vi.fn(),
 }));
+
+vi.mock("./analytics", () => ({ track: vi.fn() }));
 
 vi.mock("./livekit/chat-transport", () => ({
   sendChatMessage: transport.send,
@@ -106,6 +109,7 @@ describe("RoomChat", () => {
   it("повторяет неудачную отправку с тем же ID", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     transport.send.mockReset();
+    vi.mocked(track).mockClear();
     transport.send
       .mockRejectedValueOnce(new Error("Соединение оборвалось"))
       .mockResolvedValueOnce(undefined);
@@ -118,6 +122,7 @@ describe("RoomChat", () => {
       await flushPromises();
 
       expect(chat.get("li").text()).toContain("Не отправлено");
+      expect(track).not.toHaveBeenCalled();
 
       const retry = chat.get('button[type="button"]');
       expect(retry.text()).toBe("Повторить");
@@ -135,6 +140,7 @@ describe("RoomChat", () => {
       await flushPromises();
 
       expect(transport.send).toHaveBeenCalledTimes(2);
+      expect(track).toHaveBeenCalledExactlyOnceWith("chat_message_sent");
       const firstMessage = transport.send.mock.calls[0]?.[1];
       const retriedMessage = transport.send.mock.calls[1]?.[1];
       expect(firstMessage).toMatchObject({

@@ -15,7 +15,8 @@ RUN npm ci
 COPY . .
 ARG APP_RELEASE
 ARG BUGSINK_DSN
-RUN VITE_APP_RELEASE="$APP_RELEASE" VITE_BUGSINK_DSN="$BUGSINK_DSN" npm run build \
+ARG VITE_YM_ID
+RUN VITE_APP_RELEASE="$APP_RELEASE" VITE_BUGSINK_DSN="$BUGSINK_DSN" VITE_YM_ID="$VITE_YM_ID" npm run build \
     && mkdir /out \
     && cp -r --parents client/dist server/dist shared/dist /out/
 
