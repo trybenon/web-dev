@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import { useMediaConnection } from "../livekit/connection.ts";
 import { useVoiceStore } from "../livekit/voice";
+import { track } from "../analytics";
 import { useMicrophoneDevices } from "../livekit/microphone-devices";
 import microIcon from "../assets/room/microIcon.svg";
 import microMuteIcon from "../assets/room/microMuteIcon.svg";
@@ -44,6 +45,7 @@ async function toggleMicrophone(fromKeyboard = false): Promise<void> {
   if (microphoneBusy.value) return;
   const enabled = !voice.microphoneEnabled;
   if (await voice.setMicrophoneEnabled(enabled)) {
+    if (enabled) track("mic_enabled");
     showMicrophoneMessage(
       enabled ? "Микрофон включён" : "Микрофон выключен",
       "success",

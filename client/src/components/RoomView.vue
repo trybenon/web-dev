@@ -18,6 +18,7 @@ import generatedDemoFingerprint from "../media/demo-fingerprint.json";
 import { compareFingerprints, fingerprintFile } from "../media/fingerprint";
 import { useLeaveWarning } from "../useLeaveWarning";
 import { useRoomStore } from "../useRoomStore";
+import { track } from "../analytics";
 
 import RoomVoiceControls from "./RoomVoiceControls.vue";
 
@@ -165,6 +166,7 @@ const videoUrl = computed(() => {
 watch(
   () => audioFix.state.value.status,
   (status) => {
+    if (status === "running") track("audio_fix_started");
     if (status === "needs-copy") fixMethod.value = "copy";
     if (status !== "done") return;
     // нет предложения — фильм вернулся после F5 уже исправленным
@@ -201,6 +203,11 @@ function setSelectedVideo(next: SelectedVideo | null): void {
 function selectFile(file: File): void {
   const url = URL.createObjectURL(file);
   setSelectedVideo({ kind: "local", file, url });
+}
+
+function chooseOwnFile(file: File): void {
+  selectFile(file);
+  track("own_file_chosen");
 }
 
 function selectDemo(): void {
@@ -493,6 +500,27 @@ const collapsibleSourceNotice = computed(
     roomStore.connection === "online" &&
     !proposalPending.value,
 );
+// One mismatch per selected file and source revision, even after reconnecting.
+let mismatchSelection: SelectedVideo | null = null;
+const reportedMismatchRevisions = new Set<number>();
+watch(
+  [collapsibleSourceNotice, selectedVideo, () => source.value?.rev],
+  ([visible, selection, rev]) => {
+    if (selection !== mismatchSelection) {
+      mismatchSelection = selection;
+      reportedMismatchRevisions.clear();
+    }
+    if (
+      !visible ||
+      selection?.kind !== "local" ||
+      rev === undefined ||
+      reportedMismatchRevisions.has(rev)
+    )
+      return;
+    reportedMismatchRevisions.add(rev);
+    track("file_mismatch");
+  },
+);
 const warningElapsed = ref(false);
 const warningHovered = ref(false);
 const warningFocused = ref(false);
@@ -605,7 +633,7 @@ onBeforeUnmount(() => {
         </p>
         <RoomVideoSelection
           v-else-if="room && !videoUrl && !isFilmHeld"
-          @select-file="selectFile"
+          @select-file="chooseOwnFile"
           @select-demo="selectDemo"
         />
 
