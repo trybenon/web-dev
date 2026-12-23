@@ -2,6 +2,9 @@
  * «Исправить звук» от начала до конца: настоящий фильм со звуком AC-3, который
  * браузер не играет, настоящая переделка в воркере и подмена в комнате.
  * Чиним склейкой, без копии на диске. Не вышло — копией, но сначала спросив.
+ *
+ * Firefox и Safari здесь изображает Chromium с их именем: приложение отдаёт
+ * фильм через Service Worker, как им. Сами браузеры проверяем руками.
  */
 import { readFileSync } from "node:fs";
 import {
@@ -14,6 +17,13 @@ import {
 
 const FILM = "e2e/fixtures/silent-ac3.mkv";
 const FILM_MP4 = "e2e/fixtures/silent-ac3.mp4";
+/** VP9 и Opus: и то и другое браузер играет, мешать может только сам MKV. */
+const FILM_OPUS = "e2e/fixtures/opus.mkv";
+
+const FIREFOX =
+  "Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0";
+const SAFARI =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15";
 
 const video = (page: Page) => page.locator(".room-player video");
 const panel = (page: Page) => page.locator(".audio-fix");
@@ -146,6 +156,46 @@ test("MP4 тоже чиним без копии", async ({ page }) => {
   await expect(page.getByText("Звук исправлен")).toBeVisible();
   await playWithSound(page);
   expect(await storedCopies(page)).toEqual([]);
+});
+
+test.describe("Firefox", () => {
+  test.use({ userAgent: FIREFOX });
+
+  test("звук чиним через Service Worker, на диск не пишем", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await createRoom(page, "Первый");
+    await chooseFilm(page);
+    await page.getByRole("button", { name: "Исправить звук" }).click();
+    await expect(page.getByText("Звук исправлен")).toBeVisible();
+    await expect(video(page)).toHaveAttribute("src", /^\/film\/.+\.mp4$/);
+    await playWithSound(page);
+    expect(await storedCopies(page)).toEqual([]);
+  });
+});
+
+test.describe("Safari", () => {
+  test.use({ userAgent: SAFARI });
+
+  test("MKV браузер не открыл: перекладываем в MP4, звук не трогаем", async ({
+    page,
+  }) => {
+    // Chromium MKV играет. Чтобы не сыграл, подсовываем вместо файла мусор
+    await page.addInitScript(() => {
+      const original = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (source) =>
+        original(source instanceof File ? new Blob(["не видео"]) : source);
+    });
+    await page.goto("/");
+    await createRoom(page, "Первый");
+    await page.locator('input[type="file"]').first().setInputFiles(FILM_OPUS);
+    await page.getByRole("button", { name: "Подготовить фильм" }).click();
+    await expect(page.getByText("Фильм готов")).toBeVisible();
+    await expect(video(page)).toHaveAttribute("src", /^\/film\/.+\.mp4$/);
+    await playWithSound(page);
+    expect(await storedCopies(page)).toEqual([]);
+  });
 });
 
 test("склейка не вышла: копию делаем с согласия и удаляем при выходе", async ({
