@@ -62,6 +62,16 @@ class Context extends EventTarget {
     this.gains.push(gain);
     return gain;
   }
+  createDynamicsCompressor() {
+    const param = () => ({ value: 0 });
+    return Object.assign(new AudioNodeMock(), {
+      threshold: param(),
+      knee: param(),
+      ratio: param(),
+      attack: param(),
+      release: param(),
+    });
+  }
   createMediaStreamSource() {
     return new AudioNodeMock();
   }

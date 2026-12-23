@@ -13,6 +13,11 @@ import App from "./App.vue";
 import RoomPlayer from "./components/RoomPlayer.vue";
 import { AudioFixError, fixAudio } from "./media/audio-fix";
 import { checkFile } from "./media/check-file";
+import {
+  hasKeptFilm,
+  keepFilmOnReload,
+  takeKeptFilm,
+} from "./media/film-return";
 import { fingerprintFile } from "./media/fingerprint";
 import demoFingerprint from "./media/demo-fingerprint.json";
 import {
@@ -31,6 +36,11 @@ vi.mock("./media/check-file", () => ({
 vi.mock("./media/audio-fix", async (original) => ({
   ...(await original<typeof import("./media/audio-fix")>()),
   fixAudio: vi.fn(),
+}));
+vi.mock("./media/film-return", () => ({
+  hasKeptFilm: vi.fn(() => false),
+  keepFilmOnReload: vi.fn(() => () => {}),
+  takeKeptFilm: vi.fn(async () => null),
 }));
 vi.mock("./media/fingerprint", async (original) => ({
   ...(await original<typeof import("./media/fingerprint")>()),
@@ -121,6 +131,7 @@ async function setSharedSource(
 
 describe("исправление звука", () => {
   const silentFilm: Awaited<ReturnType<typeof checkFile>> = {
+    browser: "chrome",
     info: {
       container: "mkv",
       mime: "video/x-matroska",
@@ -142,12 +153,11 @@ describe("исправление звука", () => {
   };
   const remove = vi.fn(async () => {});
 
+  beforeEach(() => vi.stubGlobal("AudioEncoder", class {}));
+
   async function fixSound(): Promise<File> {
     vi.mocked(checkFile).mockResolvedValueOnce(silentFilm);
-    vi.mocked(fixAudio).mockResolvedValue({
-      file: new File(["копия"], "copy.mp4"),
-      remove,
-    });
+    vi.mocked(fixAudio).mockResolvedValue({ url: "blob:fixed", remove });
     await enterRoom();
     const film = await chooseFile("film.mkv");
     await app.get(".audio-fix button").trigger("click");
@@ -161,7 +171,7 @@ describe("исправление звука", () => {
     const film = await fixSound();
 
     expect(vi.mocked(fixAudio).mock.lastCall?.[0]).toBe(film);
-    expect(app.get("video").attributes("src")).toBe("blob:selection-2");
+    expect(app.get("video").attributes("src")).toBe("blob:fixed");
     expect(app.find(".audio-fix").exists()).toBe(false);
 
     // у копии длительность чуть другая — комнате об этом знать незачем
@@ -171,8 +181,110 @@ describe("исправление звука", () => {
     expect(propose).toHaveBeenCalledOnce();
     expect(report).not.toHaveBeenCalled();
     expect(app.get(".room-view-source-name").text()).toBe(
-      "Смотрим film.mkv · 60 с",
+      "Смотрим film.mkv · 1:00",
     );
+  });
+
+  it("браузер не открыл MKV: готовим фильм и узнаём его длительность", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue(
+      "probably",
+    );
+    vi.mocked(checkFile).mockResolvedValueOnce({
+      ...silentFilm,
+      browser: "safari",
+      prediction: { status: "unsupported" },
+      probe: "playback-failed",
+    });
+    vi.mocked(fixAudio).mockResolvedValue({ url: "/film/1.mp4", remove });
+    await enterRoom();
+    await chooseFile("film.mkv", NaN);
+    expect(app.get(".room-view-source-name").text()).not.toContain("1:00");
+
+    const button = app.get(".audio-fix button");
+    expect(button.text()).toBe("Подготовить фильм");
+    await button.trigger("click");
+    await vi.advanceTimersByTimeAsync(latencyMs);
+    expect(vi.mocked(fixAudio).mock.lastCall?.[1]).toMatchObject({
+      trackNumber: 1,
+      keepAudio: true,
+    });
+    expect(app.get("video").attributes("src")).toBe("/film/1.mp4");
+    await metadata(60);
+    expect(app.get('.room-view-source [role="status"]').text()).toBe(
+      "Файл совпал",
+    );
+  });
+
+  it("Firefox встанет на HEVC в MKV: до подготовки комната нас не ждёт", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue(
+      "probably",
+    );
+    vi.mocked(checkFile).mockResolvedValue({
+      ...silentFilm,
+      browser: "firefox",
+      info: {
+        ...silentFilm.info!,
+        videoCodecString: "hvc1.2.4.L120.90",
+        durationMs: 60_000,
+      },
+    });
+    vi.mocked(fixAudio).mockResolvedValue({ url: "/film/1.mp4", remove });
+    const report = vi.spyOn(client, "reportSourceMatch");
+    const reported = () => report.mock.lastCall?.[1];
+    const press = async (text: string) => {
+      const buttons = app.findAll(".audio-fix button");
+      await buttons.find((button) => button.text() === text)!.trigger("click");
+      await vi.advanceTimersByTimeAsync(latencyMs);
+    };
+    await enterRoom();
+    await chooseFile("film.mkv");
+    expect(reported()).toBeNull();
+    // исходник не открываем: перемотка комнаты подвесила бы плеер.
+    // Длительность для комнаты берём из самого файла
+    expect(app.get("video").attributes("src")).toBeUndefined();
+    expect(app.find(".room-video-selection").exists()).toBe(false);
+    expect(app.get(".room-view-source-name").text()).toContain("1:00");
+
+    // предложение спрятали, но плеер от этого не починился
+    await press("Оставить как есть");
+    expect(app.find(".audio-fix").exists()).toBe(false);
+    expect(app.get("video").attributes("src")).toMatch(/^blob:/);
+    expect(reported()).toBeNull();
+
+    await app.get('button[aria-label="Сменить видео"]').trigger("click");
+    await chooseFile("film.mkv");
+    await press("Подготовить фильм");
+    expect(app.get("video").attributes("src")).toBe("/film/1.mp4");
+    expect(reported()).toBe(true);
+  });
+
+  it("перемотка сломана в самом браузере — предупреждаем до подготовки", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue(
+      "probably",
+    );
+    const check = {
+      ...silentFilm,
+      browser: "firefox" as const,
+      info: { ...silentFilm.info!, videoCodecString: "hvc1.2.4.L120.90" },
+      seekBroken: true,
+    };
+    vi.mocked(checkFile).mockResolvedValueOnce(check);
+    const report = vi.spyOn(client, "reportSourceMatch");
+    await enterRoom();
+    await chooseFile("film.mkv");
+    expect(app.get(".audio-fix").text()).toContain("Chrome или Safari");
+    expect(app.get(".audio-fix button").text()).toBe("Всё равно подготовить");
+
+    // MP4 со знакомым звуком чинить нечем: остаётся предупреждение
+    vi.mocked(checkFile).mockResolvedValueOnce({
+      ...check,
+      info: { ...check.info, container: "mp4", mime: "video/mp4", audio: [] },
+    });
+    await app.get('button[aria-label="Сменить видео"]').trigger("click");
+    await chooseFile("film.mp4");
+    expect(app.find(".audio-fix").exists()).toBe(false);
+    expect(app.get(".room-view-source").text()).toContain("Chrome или Safari");
+    expect(report.mock.lastCall?.[1]).toBeNull();
   });
 
   it("склейка не вышла — копию делаем только после согласия", async () => {
@@ -181,7 +293,7 @@ describe("исправление звука", () => {
       .mockReset()
       .mockRejectedValueOnce(new AudioFixError("needs-copy"))
       .mockRejectedValueOnce(new AudioFixError("no-space"))
-      .mockResolvedValue({ file: new File(["копия"], "copy.mp4"), remove });
+      .mockResolvedValue({ url: "blob:fixed", remove });
     const methods = () =>
       vi.mocked(fixAudio).mock.calls.map(([, options]) => options.method);
     const press = async () => {
@@ -202,6 +314,46 @@ describe("исправление звука", () => {
     await press();
     expect(methods()).toEqual(["link", "copy", "copy"]);
     expect(app.find(".audio-fix").exists()).toBe(false);
+  });
+
+  it("после F5 фильм возвращается уже исправленным, без проверки", async () => {
+    const file = new File(["film"], "film.mkv");
+    const fixed = {
+      blobs: {
+        head: new Blob(["h"]),
+        audio: new Blob(["a"]),
+        film: file,
+        tail: new Blob([]),
+      },
+      pieces: [["head", 0, 1] as ["head", number, number]],
+    };
+    vi.mocked(checkFile).mockClear();
+    vi.mocked(hasKeptFilm).mockReturnValueOnce(true);
+    vi.mocked(takeKeptFilm).mockResolvedValueOnce({
+      kind: "local",
+      file,
+      fixed,
+    });
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/150.0.0.0 Safari/537.36",
+    );
+    await enterRoom();
+    await metadata(60);
+
+    expect(app.get("video").attributes("src")).toMatch(/^blob:/);
+    expect(app.find(".audio-fix").exists()).toBe(false);
+    expect(checkFile).not.toHaveBeenCalled();
+    expect(app.get('.room-view-source [role="status"]').text()).toBe(
+      "Файл совпал",
+    );
+    // закроют снова — отдадим то же самое
+    const current = vi.mocked(keepFilmOnReload).mock.lastCall![0];
+    expect(current()).toEqual({ kind: "local", file, fixed });
+
+    // браузер переспросит, прежде чем закрыть страницу
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
   });
 
   it("вышли из комнаты — копия удаляется", async () => {
@@ -236,7 +388,7 @@ describe("file selection and source comparison", () => {
     await vi.advanceTimersByTimeAsync(4000);
     expect(player.find(".room-view-source-match-status").exists()).toBe(false);
     expect(player.get(".room-view-source-name").text()).toBe(
-      "Смотрим film.webm · 60 с",
+      "Смотрим film.webm · 1:00",
     );
   });
 
@@ -487,7 +639,7 @@ it("invalidates a previous positive check when the file is removed", async () =>
   expect(client.getState().source.checks).toEqual([]);
   await app.get('button[aria-label="Настройки"]').trigger("click");
   expect(app.get(".participant-list-source").attributes("aria-label")).toBe(
-    "Ещё не сверял",
+    "Файл ещё не готов",
   );
 });
 it("returns to selection when mismatch consent is declined", async () => {

@@ -76,9 +76,42 @@ describe("места кадров в MKV", () => {
   });
 
   it.each([
+    // число кадров минус один, размеры всех, кроме последнего, затем кадры
+    ["Xiph", 0x02, [2, 1, 2, 11, 21, 22, 31, 32, 33]],
+    // второй размер записан как разница: 2 − 1 = 1, со сдвигом 63
+    ["EBML", 0x06, [2, 0x81, 0x80 | 64, 11, 21, 22, 31, 32, 33]],
+  ])("разбирает блок с несколькими кадрами: %s", async (_, flags, content) => {
+    const bytes = block(1, flags, ...content);
+    const places = await framesOf(bytes);
+    expect(places.map((place) => read(bytes, place))).toEqual([
+      [11],
+      [21, 22],
+      [31, 32, 33],
+    ]);
+  });
+
+  it("разбирает блок с кадрами одного размера", async () => {
+    const bytes = block(1, 0x04, 1, 11, 12, 21, 22);
+    const places = await framesOf(bytes);
+    expect(places.map((place) => read(bytes, place))).toEqual([
+      [11, 12],
+      [21, 22],
+    ]);
+  });
+
+  it("размер больше 254 в блоке Xiph занимает несколько байт", async () => {
+    // элемент длиннее 127 байт: размер в двух байтах
+    const frame = Array.from({ length: 260 }, (_, i) => i % 200);
+    const content = [0x81, 0, 0, 0x02, 1, 255, 5, ...frame, 77];
+    const size = [0x40 | (content.length >> 8), content.length & 0xff];
+    const bytes = [0xa3, ...size, ...content];
+    const places = await framesOf(bytes);
+    expect(places.map((place) => read(bytes, place))).toEqual([frame, [77]]);
+  });
+
+  it.each([
     ["мусор вместо элемента", [0, 0, 0, 0]],
     ["обрыв посреди заголовка", [...SEGMENT, 0x80, 0x1a, 0x45]],
-    ["кадры склеены в блок", block(1, 0x02, 1, 2)],
     ["размер обычного элемента неизвестен", [0xec, 0xff]],
   ])("честно отказывается: %s", async (_, bytes) => {
     await expect(framesOf(bytes)).rejects.toThrow(UnknownLayout);

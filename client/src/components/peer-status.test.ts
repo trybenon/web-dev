@@ -75,6 +75,8 @@ describe("laggingPeers", () => {
         peer("loading", { readyState: 1 }),
         peer("behind", { deviationMs: 1_500 }),
         peer("failed", { health: "failed" }),
+        peer("seeking", { playerState: "seeking" }),
+        peer("stuck", { playerState: "seeking", deviationMs: 1_500 }),
         peer("gone", { readyState: 1 }, "reconnecting"),
         peer("watcher", { hasSource: false }),
       ],
@@ -83,6 +85,7 @@ describe("laggingPeers", () => {
       "loading",
       "behind",
       "failed",
+      "stuck",
     ]);
   });
 

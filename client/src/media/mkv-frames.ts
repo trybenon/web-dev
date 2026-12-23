@@ -1,5 +1,5 @@
 /**
- * Где в файле MKV лежит каждый кадр видео: смещение и размер в байтах.
+ * Где в файле MKV лежит каждый кадр дорожки: смещение и размер в байтах.
  *
  * MKV — это дерево элементов «номер, размер, содержимое» (формат EBML).
  * Нас интересует одна ветка: Segment → Cluster → блоки с кадрами. Внутрь
@@ -22,10 +22,14 @@ const CONTAINERS: ReadonlySet<number> = new Set([
 const WINDOW_BYTES = 4 * 1024 * 1024;
 /** Номер элемента — до 4 байт, размер — до 8. */
 const HEADER_BYTES = 12;
+/** Начало блока: номер дорожки, время, флаги и размеры склеенных кадров. */
+const BLOCK_HEADER_BYTES = 4096;
 /** Время блока (2 байта) и флаги (1 байт) идут сразу после номера дорожки. */
 const BLOCK_TIME_AND_FLAGS = 3;
-/** Несколько кадров в одном блоке: у видео не бывает, разбирать не будем. */
+/** Несколько кадров в одном блоке: так часто пишут звук. */
 const LACING = 0x06;
+const XIPH_LACING = 0x02;
+const FIXED_LACING = 0x04;
 
 interface VarInt {
   value: number;
@@ -56,6 +60,43 @@ function readVarInt(
   return { value, length, unknown };
 }
 
+/**
+ * Размеры кадров, склеенных в один блок. Записаны все, кроме последнего:
+ * ему достаётся остаток.
+ *
+ * @param at где в блоке начинается список размеров
+ * @param blockBytes размер блока целиком
+ */
+function readLacing(
+  block: Uint8Array,
+  at: number,
+  lacing: number,
+  blockBytes: number,
+): { start: number; sizes: number[] } {
+  const count = block[at++]! + 1;
+  if (lacing === FIXED_LACING) {
+    const size = (blockBytes - at) / count;
+    return { start: at, sizes: Array<number>(count).fill(size) };
+  }
+  const sizes: number[] = [];
+  while (sizes.length < count - 1) {
+    if (lacing === XIPH_LACING) {
+      // 255 значит «и ещё следующий байт»
+      let size = 0;
+      while (block[at] === 255) size += block[at++]!;
+      sizes.push(size + block[at++]!);
+    } else {
+      // EBML: первый размер целиком, дальше разница с предыдущим
+      const { value, length } = readVarInt(block, at, false);
+      at += length;
+      const zero = 2 ** (7 * length - 1) - 1;
+      sizes.push(sizes.length === 0 ? value : sizes.at(-1)! + value - zero);
+    }
+  }
+  const known = sizes.reduce((sum, size) => sum + size, 0);
+  return { start: at, sizes: [...sizes, blockBytes - at - known] };
+}
+
 /** Кадры дорожки по порядку. Файл читаем окнами, целиком в памяти он не нужен. */
 export async function* mkvFrames(
   file: Blob,
@@ -65,8 +106,11 @@ export async function* mkvFrames(
   let windowStart = 0;
 
   /** Заголовок элемента: из окна, а если его там нет — читаем новое окно. */
-  async function readHeader(position: number): Promise<Uint8Array> {
-    const end = Math.min(position + HEADER_BYTES, file.size);
+  async function readHeader(
+    position: number,
+    bytes = HEADER_BYTES,
+  ): Promise<Uint8Array> {
+    const end = Math.min(position + bytes, file.size);
     if (position < windowStart || end > windowStart + window.length) {
       const next = file.slice(position, position + WINDOW_BYTES);
       window = new Uint8Array(await next.arrayBuffer());
@@ -89,14 +133,20 @@ export async function* mkvFrames(
     if (size.unknown) throw new UnknownLayout("Размер элемента неизвестен");
 
     if (id.value === SIMPLE_BLOCK || id.value === BLOCK) {
-      const block = await readHeader(content);
+      const block = await readHeader(content, BLOCK_HEADER_BYTES);
       const track = readVarInt(block, 0, false);
       if (track.value === trackNumber) {
         const skip = track.length + BLOCK_TIME_AND_FLAGS;
-        if (block[skip - 1]! & LACING) {
-          throw new UnknownLayout("Кадры склеены в блок");
+        const lacing = block[skip - 1]! & LACING;
+        const { start, sizes } = lacing
+          ? readLacing(block, skip, lacing, size.value)
+          : { start: skip, sizes: [size.value - skip] };
+        let offset = content + start;
+        for (const size of sizes) {
+          // если размеры не сойдутся с библиотекой, склейка остановится сама
+          yield { offset, size };
+          offset += size;
         }
-        yield { offset: content + skip, size: size.value - skip };
       }
     }
     position = content + size.value;

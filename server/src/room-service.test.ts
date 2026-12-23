@@ -8,6 +8,7 @@ import {
   vi,
 } from "vitest";
 import {
+  LIMITS,
   clientExamples,
   parseServerMessage,
   type RoomId,
@@ -83,19 +84,19 @@ describe("RoomService", () => {
       ),
     ).toBe(true);
   });
-  it("rejects the fifth participant and a missing room", () => {
+  it("rejects an extra participant and a missing room", () => {
     const first = create();
-    for (let i = 2; i <= 4; i++)
+    for (let i = 2; i <= LIMITS.maxPeers; i++)
       service.onMessage(client("c" + i), {
         type: "room:join",
         payload: { roomId: state(first).roomId, name: "Peer" + i },
       });
-    const fifth = client("c5");
-    service.onMessage(fifth, {
+    const extra = client("extra");
+    service.onMessage(extra, {
       type: "room:join",
-      payload: { roomId: state(first).roomId, name: "Fifth" },
+      payload: { roomId: state(first).roomId, name: "Extra" },
     });
-    expect(fifth.messages).toMatchObject([
+    expect(extra.messages).toMatchObject([
       { type: "error", payload: { code: "room_full" } },
     ]);
     const missing = client("missing");
@@ -272,19 +273,19 @@ describe("RoomService", () => {
   it("reserves a place during disconnect and restores it in a full room", () => {
     const first = create();
     const original = state(first);
-    for (let i = 2; i <= 4; i++)
+    for (let i = 2; i <= LIMITS.maxPeers; i++)
       service.onMessage(client(`c${i}`), {
         type: "room:join",
         payload: { roomId: original.roomId, name: `Peer ${i}` },
       });
     service.onClose(first);
     vi.advanceTimersByTime(29_999);
-    const fifth = client("c5");
-    service.onMessage(fifth, {
+    const extra = client("extra");
+    service.onMessage(extra, {
       type: "room:join",
-      payload: { roomId: original.roomId, name: "Fifth" },
+      payload: { roomId: original.roomId, name: "Extra" },
     });
-    expect(fifth.messages.at(-1)).toMatchObject({
+    expect(extra.messages.at(-1)).toMatchObject({
       type: "error",
       payload: { code: "room_full" },
     });
@@ -298,13 +299,13 @@ describe("RoomService", () => {
       },
     });
     expect(state(restored).you).toBe(original.you);
-    expect(state(restored).peers).toHaveLength(4);
+    expect(state(restored).peers).toHaveLength(LIMITS.maxPeers);
     service.onMessage(restored, { type: "room:leave", payload: {} });
-    service.onMessage(fifth, {
+    service.onMessage(extra, {
       type: "room:join",
-      payload: { roomId: original.roomId, name: "Fifth" },
+      payload: { roomId: original.roomId, name: "Extra" },
     });
-    expect(state(fifth).peers).toHaveLength(4);
+    expect(state(extra).peers).toHaveLength(LIMITS.maxPeers);
   });
 
   it("deletes an empty room when its last reservation expires", () => {

@@ -92,6 +92,12 @@ export class SyncRequestError extends Error implements SyncError {
     this.code = code;
   }
 }
+/** Моё место в комнате. С токеном сервер пустит обратно тем же участником. */
+export interface RoomSession {
+  roomId: RoomId;
+  name: string;
+  token: string;
+}
 export interface SyncClient {
   getState(): SyncState;
   /** Текущий момент по часам сервера, мс: для «ждём ещё N с» и позиции по якорю. */
@@ -100,7 +106,13 @@ export interface SyncClient {
   subscribe(listener: (state: SyncState) => void): () => void;
   onError(listener: (error: SyncError) => void): () => void;
   createRoom(name: string): void;
-  joinRoom(roomId: RoomId, name: string): void;
+  /**
+   * С токеном сессии — вернуться на своё место после перезагрузки страницы.
+   * Место уже отдали (прошло 30 секунд) — войдём новым участником.
+   */
+  joinRoom(roomId: RoomId, name: string, sessionToken?: string): void;
+  /** Место в комнате: после каждого входа, а после выхода — null. */
+  onSession(listener: (session: RoomSession | null) => void): () => void;
   leaveRoom(): void;
 
   play(): void;

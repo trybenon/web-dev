@@ -11,7 +11,12 @@ import type {
   RoomId,
   SourceOffer,
 } from "@watch-together/shared";
-import type { MediaCredentials, SyncError, SyncState } from "./types";
+import type {
+  MediaCredentials,
+  RoomSession,
+  SyncError,
+  SyncState,
+} from "./types";
 
 export type PlaybackIntent = Extract<
   ClientMessage,
@@ -58,7 +63,7 @@ export type PlayerCommand =
 export type ToWorker =
   | { type: "connect"; url: string }
   | { type: "createRoom"; name: string }
-  | { type: "joinRoom"; roomId: RoomId; name: string }
+  | { type: "joinRoom"; roomId: RoomId; name: string; sessionToken?: string }
   | { type: "leaveRoom" }
   | {
       type: "intent";
@@ -111,6 +116,8 @@ export type FromWorker =
   /** Время сервера минус время страницы, мс. */
   | { type: "clock"; serverOffset: number }
   | { type: "error"; error: SyncError }
+  /** Место в комнате: страница хранит его на случай перезагрузки. */
+  | { type: "session"; session: RoomSession | null }
   | { type: "clock:ping"; t0: number }
   | { type: "player:command"; command: PlayerCommand }
   /** Ответ на mediaToken: пропуск… */

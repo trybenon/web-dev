@@ -5,8 +5,10 @@ import {
   createPlayerBridge,
   createSyncClient,
   positionAt,
+  type RoomSession,
   type SyncError,
 } from "./sync";
+import { rememberSession } from "./room-session";
 
 export const useRoomStore = defineStore("room", () => {
   const client = createSyncClient();
@@ -21,6 +23,8 @@ export const useRoomStore = defineStore("room", () => {
     error.value = nextError;
   });
 
+  const unsubscribeSession = client.onSession(rememberSession);
+
   const room = computed(() => state.value.room);
   const connection = computed(() => state.value.connection);
 
@@ -33,13 +37,23 @@ export const useRoomStore = defineStore("room", () => {
     error.value = null;
     client.joinRoom(roomId, name.trim());
   }
+  /** После перезагрузки страницы: на то же место, тем же участником. */
+  function returnToRoom({ roomId, name, token }: RoomSession): void {
+    error.value = null;
+    client.joinRoom(roomId, name, token);
+  }
   function leaveRoom(): void {
     error.value = null;
+    // не ждём воркер: F5 сразу после выхода не должен вернуть в комнату
+    rememberSession(null);
     client.leaveRoom();
   }
 
-  function attachPlayer(video: HTMLVideoElement) {
-    return createPlayerBridge(client, video);
+  function attachPlayer(
+    video: HTMLVideoElement,
+    onBlocked: (blocked: boolean) => void,
+  ) {
+    return createPlayerBridge(client, video, onBlocked);
   }
 
   function play(): void {
@@ -94,6 +108,7 @@ export const useRoomStore = defineStore("room", () => {
   onScopeDispose(() => {
     unsubscribeState();
     unsubscribeError();
+    unsubscribeSession();
     client.dispose();
   });
 
@@ -104,6 +119,7 @@ export const useRoomStore = defineStore("room", () => {
     error,
     createRoom,
     joinRoom,
+    returnToRoom,
     leaveRoom,
     attachPlayer,
     play,

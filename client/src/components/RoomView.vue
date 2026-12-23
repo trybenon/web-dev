@@ -16,6 +16,7 @@ import {
 } from "@watch-together/shared";
 import generatedDemoFingerprint from "../media/demo-fingerprint.json";
 import { compareFingerprints, fingerprintFile } from "../media/fingerprint";
+import { useLeaveWarning } from "../useLeaveWarning";
 import { useRoomStore } from "../useRoomStore";
 
 import RoomVoiceControls from "./RoomVoiceControls.vue";
@@ -31,11 +32,22 @@ import exitIconRed from "../assets/room/exitIconRed.svg";
 import changeVideoIcon from "../assets/room/changeFileIcon.svg";
 
 import AudioFixPanel from "./AudioFixPanel.vue";
-import { firstFixMethod, fixableTracks } from "../media/audio-fix";
+import { formatTime } from "./format-time";
+import type { FixMethod } from "../media/audio-fix";
+import { containerIsBad, findFix, type FixOffer } from "../media/fix-offer";
 import { useAudioFix } from "../media/useAudioFix";
-import type { AudioTrackInfo } from "../media/verdict";
+import { openLinkedFilm } from "../media/audio-fix";
+import {
+  hasKeptFilm,
+  keepFilmOnReload,
+  takeKeptFilm,
+} from "../media/film-return";
 import { checkFile } from "../media/check-file";
-import { fileCheckMessage } from "../media/file-check-message";
+import {
+  fileCheckMessage,
+  SEEK_BROKEN_TEXT,
+} from "../media/file-check-message";
+import { detectBrowser } from "../media/verdict";
 
 const props = defineProps<{ room: RoomView | null }>();
 const emit = defineEmits<{ leave: [] }>();
@@ -55,18 +67,36 @@ const selectedVideo = ref<SelectedVideo | null>(null);
 const audioCheckMessage = ref<ReturnType<typeof fileCheckMessage> | null>(null);
 const isAudioChecking = ref(false);
 const audioFix = useAudioFix();
-/** Дорожки, которые предлагаем исправить; «Оставить как есть» очищает список. */
-const tracksToFix = shallowRef<AudioTrackInfo[]>([]);
+/** Что предлагаем исправить; «Оставить как есть» убирает предложение. */
+const fixOffer = shallowRef<FixOffer | null>(null);
+/** На таком файле плеер встанет при перемотке, пока фильм не подготовлен. */
+const playerWillStall = ref(false);
+const isFirefox = detectBrowser(navigator.userAgent) === "firefox";
+/**
+ * Исходник не открываем: первая же перемотка комнаты подвесила бы плеер,
+ * и Firefox зря читал бы весь файл, мешая подготовке. Комната идёт без нас,
+ * а готовый фильм откроется сразу там, где она сейчас.
+ */
+const isFilmHeld = computed(
+  () =>
+    selectedVideo.value?.kind === "local" &&
+    !audioFix.url.value &&
+    // что с файлом, Firefox узнаёт не сразу, а перемотать могут уже сейчас
+    (fixOffer.value?.reason === "container" ||
+      (isFirefox && isAudioChecking.value)),
+);
 /** Склейка не вышла — остаётся копия, но только с согласия. */
-const fixMethod = ref(firstFixMethod());
+const fixMethod = ref<FixMethod>("link");
 
 watch(selectedVideo, async (selection, _, onCleanup) => {
   audioCheckMessage.value = null;
   isAudioChecking.value = false;
-  tracksToFix.value = [];
-  fixMethod.value = firstFixMethod();
+  fixOffer.value = null;
+  playerWillStall.value = false;
+  fixMethod.value = "link";
 
-  if (selection?.kind !== "local") return;
+  // фильм вернулся после перезагрузки уже исправленным: проверять нечего
+  if (selection?.kind !== "local" || audioFix.url.value) return;
 
   let cancelled = false;
   onCleanup(() => {
@@ -82,11 +112,22 @@ watch(selectedVideo, async (selection, _, onCleanup) => {
         result.prediction,
         result.probe,
       );
-      tracksToFix.value = fixableTracks(
-        result.info,
-        result.prediction,
-        result.probe,
-      );
+      const video = document.createElement("video");
+      const canPlay = (type: string) => video.canPlayType(type) !== "";
+      fixOffer.value = findFix(result, canPlay);
+      const { info, seekBroken } = result;
+      playerWillStall.value = seekBroken || containerIsBad(result, canPlay);
+      if (seekBroken && !fixOffer.value) {
+        audioCheckMessage.value = {
+          text: SEEK_BROKEN_TEXT,
+          canOfferAudioFix: false,
+        };
+      }
+      if (fixOffer.value?.reason === "container") {
+        // плеер файл не откроет, а комнате длительность нужна уже сейчас
+        localDurationMs.value = info?.durationMs ?? null;
+        metadataReady.value = true;
+      }
     }
   } catch {
     if (!cancelled) {
@@ -115,6 +156,7 @@ const sharedQuestionRev = ref<number | null>(null);
 
 const videoUrl = computed(() => {
   if (selectedVideo.value?.kind === "demo") return demoUrl;
+  if (isFilmHeld.value) return undefined;
   // исправленная копия заменяет только адрес: отпечаток и имя — от исходника,
   // поэтому для комнаты файл остаётся тем же
   return audioFix.url.value ?? selectedVideo.value?.url;
@@ -125,15 +167,25 @@ watch(
   (status) => {
     if (status === "needs-copy") fixMethod.value = "copy";
     if (status !== "done") return;
-    tracksToFix.value = [];
+    // нет предложения — фильм вернулся после F5 уже исправленным
+    if (fixOffer.value) {
+      const { reason } = fixOffer.value;
+      ElMessage.success(
+        reason === "container" ? "Фильм готов" : "Звук исправлен",
+      );
+    }
+    fixOffer.value = null;
+    playerWillStall.value = false;
     audioCheckMessage.value = null;
-    ElMessage.success("Звук исправлен");
   },
 );
 
 function startAudioFix(trackNumber: number): void {
-  if (selectedVideo.value?.kind !== "local") return;
-  void audioFix.start(selectedVideo.value.file, trackNumber, fixMethod.value);
+  const track = fixOffer.value?.tracks.find(
+    ({ number }) => number === trackNumber,
+  );
+  if (selectedVideo.value?.kind !== "local" || !track) return;
+  void audioFix.start(selectedVideo.value.file, track, fixMethod.value);
 }
 
 function setSelectedVideo(next: SelectedVideo | null): void {
@@ -154,6 +206,36 @@ function selectFile(file: File): void {
 function selectDemo(): void {
   setSelectedVideo({ kind: "demo" });
 }
+
+/** Страницу перезагрузили: ждём фильм от прошлой, файл выбирать не просим. */
+const isReturningFilm = ref(hasKeptFilm());
+
+async function returnFilm(): Promise<void> {
+  try {
+    const kept = await takeKeptFilm();
+    const fixed =
+      kept?.kind === "local" && kept.fixed
+        ? await openLinkedFilm(kept.fixed).catch(() => null)
+        : null;
+    if (!kept || !props.room || selectedVideo.value) {
+      await fixed?.remove();
+      return;
+    }
+    if (kept.kind === "demo") return selectDemo();
+    selectFile(kept.file);
+    if (fixed) audioFix.restore(fixed);
+  } finally {
+    isReturningFilm.value = false;
+  }
+}
+
+const stopKeeping = keepFilmOnReload(() => {
+  const selection = selectedVideo.value;
+  if (!props.room || !selection) return null;
+  return selection.kind === "demo"
+    ? { kind: "demo" }
+    : { kind: "local", file: selection.file, fixed: audioFix.film() };
+});
 
 watch(
   selectedVideo,
@@ -213,8 +295,9 @@ watch(
 function handleDurationChange(src: string, durationMs: number | null): void {
   if (!videoUrl.value || src !== new URL(videoUrl.value, document.baseURI).href)
     return;
-  // длительность копии отличается на миллисекунды: оставляем от исходника
-  if (audioFix.url.value && metadataReady.value) return;
+  // длительность исправленного фильма отличается на миллисекунды: оставляем
+  // от исходника. Своей нет, только если браузер исходник не открыл
+  if (audioFix.url.value && localDurationMs.value !== null) return;
   localDurationMs.value = durationMs;
   metadataReady.value = true;
 }
@@ -265,6 +348,7 @@ const synchronizationEnabled = computed(
     !!(
       localOffer.value &&
       source.value &&
+      !isFilmHeld.value &&
       !showSourcePrompt.value &&
       (comparison.value?.kind === "match" ||
         acceptedSourceRev.value === source.value.rev)
@@ -309,6 +393,7 @@ watch(
     () => source.value?.rev,
     () => roomStore.connection,
     () => roomStore.room?.roomId,
+    playerWillStall,
   ],
   ([offer]) => {
     if (
@@ -329,9 +414,14 @@ watch(
     proposalPending.value = false;
     sourceError.value = null;
     const result = compareFingerprints(offer, currentSource);
-    if (result.kind !== "incomparable") {
-      roomStore.reportSourceMatch(currentSource.rev, result.kind === "match");
-    }
+    if (result.kind === "incomparable") return;
+    const matches = result.kind === "match";
+    // null — «ещё не готов»: барьер такого участника не ждёт, а остальные
+    // видят «Подождать». Иначе каждая перемотка стоила бы комнате 10 секунд
+    roomStore.reportSourceMatch(
+      currentSource.rev,
+      matches && playerWillStall.value ? null : matches,
+    );
   },
   { flush: "post" },
 );
@@ -437,7 +527,7 @@ const sourceDescription = computed(() => {
   const duration =
     current.durationMs === null
       ? ""
-      : ` · ${Math.round(current.durationMs / 1000)} с`;
+      : ` · ${formatTime(current.durationMs / 1000)}`;
   return `Смотрим ${current.fileName}${duration}`;
 });
 
@@ -481,17 +571,21 @@ async function copyInvite(): Promise<void> {
   }
 }
 
+useLeaveWarning(() => !!props.room && !!selectedVideo.value);
+
 watch(
   () => props.room?.roomId,
   (roomId, previousRoomId) => {
     if (roomId !== previousRoomId) {
       settingsOpen.value = false;
       setSelectedVideo(null);
+      if (roomId && isReturningFilm.value) void returnFilm();
     }
   },
 );
 
 onBeforeUnmount(() => {
+  stopKeeping();
   setSelectedVideo(null);
 });
 </script>
@@ -504,16 +598,19 @@ onBeforeUnmount(() => {
     <div class="room-view-main">
       <div
         class="room-view-screen"
-        :class="{ 'room-view-screen-empty': !videoUrl }"
+        :class="{ 'room-view-screen-empty': !videoUrl && !isFilmHeld }"
       >
+        <p v-if="room && isReturningFilm && !videoUrl" role="status">
+          Возвращаем фильм…
+        </p>
         <RoomVideoSelection
-          v-if="room && !videoUrl"
+          v-else-if="room && !videoUrl && !isFilmHeld"
           @select-file="selectFile"
           @select-demo="selectDemo"
         />
 
         <RoomPlayer
-          v-show="room && !!videoUrl"
+          v-show="room && (!!videoUrl || isFilmHeld)"
           ref="player"
           :src="videoUrl"
           :is-demo="selectedVideo?.kind === 'demo'"
@@ -525,12 +622,12 @@ onBeforeUnmount(() => {
           <template #source-notices>
             <div
               v-if="
-                videoUrl &&
+                (videoUrl || isFilmHeld) &&
                 (sourceDescription ||
                   visibleSourceNotice ||
                   isAudioChecking ||
                   audioCheckMessage ||
-                  tracksToFix.length)
+                  fixOffer)
               "
               class="room-view-source"
             >
@@ -572,17 +669,15 @@ onBeforeUnmount(() => {
               </p>
               <p v-if="isAudioChecking" role="status">Проверяем звук…</p>
               <AudioFixPanel
-                v-else-if="
-                  tracksToFix.length && selectedVideo?.kind === 'local'
-                "
-                :tracks="tracksToFix"
+                v-else-if="fixOffer && selectedVideo?.kind === 'local'"
+                :offer="fixOffer"
                 :state="audioFix.state.value"
                 :copy-bytes="
                   fixMethod === 'copy' ? selectedVideo.file.size : null
                 "
                 @start="startAudioFix"
                 @cancel="audioFix.cancel()"
-                @dismiss="tracksToFix = []"
+                @dismiss="fixOffer = null"
               />
               <p v-else-if="audioCheckMessage" role="status">
                 {{ audioCheckMessage.text }}
@@ -642,7 +737,7 @@ onBeforeUnmount(() => {
         </RoomPlayer>
 
         <div
-          v-if="room && !videoUrl && sourceDescription"
+          v-if="room && !videoUrl && !isFilmHeld && sourceDescription"
           class="room-view-source"
         >
           <p class="room-view-source-name">{{ sourceDescription }}</p>

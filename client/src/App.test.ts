@@ -191,7 +191,11 @@ describe("App", () => {
     expect(app.get(".room-view").attributes("style")).toContain(
       "display: none",
     );
-    expect(createPlayerBridge).toHaveBeenCalledWith(client, video.element);
+    expect(createPlayerBridge).toHaveBeenCalledWith(
+      client,
+      video.element,
+      expect.any(Function),
+    );
 
     await submitName(app, "Семён");
 
@@ -427,7 +431,7 @@ describe("App", () => {
   });
 
   it.each([
-    [STUB_ROOM_IDS.full, "Комната заполнена. В ней уже четыре участника."],
+    [STUB_ROOM_IDS.full, "Комната заполнена: в ней помещается 8 человек."],
     [STUB_ROOM_IDS.missing, "Комната не найдена. Проверьте ссылку."],
   ])("shows the join error for room %s", async (roomId, message) => {
     window.history.replaceState(null, "", `/?room=${roomId}`);
@@ -437,6 +441,69 @@ describe("App", () => {
 
     expect(app.get('[role="alert"]').text()).toBe(message);
     expect(app.find("form").exists()).toBe(true);
+  });
+
+  describe("страницу перезагрузили в комнате", () => {
+    function reloadIn(roomId: string, seatIsFree = true) {
+      sessionStorage.setItem(
+        "room-session",
+        JSON.stringify({
+          roomId,
+          name: "Семён",
+          token: seatIsFree ? "t1" : "t2",
+        }),
+      );
+      const request = vi.fn((_name, _options, hold: () => Promise<void>) =>
+        seatIsFree ? hold() : Promise.reject(new Error("занято")),
+      );
+      Object.defineProperty(navigator, "locks", {
+        configurable: true,
+        value: { request },
+      });
+    }
+    afterEach(() => {
+      sessionStorage.clear();
+      Reflect.deleteProperty(navigator, "locks");
+    });
+
+    it("возвращаемся на своё место без формы входа", async () => {
+      reloadIn("test-room");
+      const client = createStubSyncClient({ latencyMs });
+      const joinRoom = vi.spyOn(client, "joinRoom");
+      const app = mountApp(client);
+      expect(app.text()).toContain("Возвращаемся в комнату…");
+      expect(app.find("form").exists()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(latencyMs * 2);
+      expect(joinRoom).toHaveBeenCalledWith("test-room", "Семён", "t1");
+      expect(app.text()).not.toContain("Возвращаемся");
+      expect(app.get(".room-view").attributes("style") ?? "").not.toContain(
+        "display: none",
+      );
+    });
+
+    it("комнату закрыли — предлагаем создать новую, имя уже вписано", async () => {
+      reloadIn(STUB_ROOM_IDS.missing);
+      const app = mountApp();
+      await vi.advanceTimersByTimeAsync(latencyMs * 2);
+      expect(app.get('[role="alert"]').text()).toBe(
+        "Комната, в которой вы были, уже закрыта.",
+      );
+      expect(app.get('button[type="submit"]').text()).toBe("Создать комнату");
+      expect(app.get<HTMLInputElement>("form input").element.value).toBe(
+        "Семён",
+      );
+    });
+
+    it("это копия вкладки — показываем форму той же комнаты", async () => {
+      reloadIn("test-room", false);
+      const client = createStubSyncClient({ latencyMs });
+      const joinRoom = vi.spyOn(client, "joinRoom");
+      const app = mountApp(client);
+      await vi.advanceTimersByTimeAsync(latencyMs * 2);
+      expect(joinRoom).not.toHaveBeenCalled();
+      expect(app.get('button[type="submit"]').text()).toBe("Присоединиться");
+    });
   });
 
   it("returns to room creation after leaving an invited room", async () => {

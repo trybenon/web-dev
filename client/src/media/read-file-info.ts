@@ -1,3 +1,5 @@
+import type { InputVideoTrack } from "mediabunny";
+import { isCra } from "./hevc-cra";
 import type { AudioTrackInfo, Container, FileInfo } from "./verdict";
 
 function detectContainer(mime: string): Container {
@@ -5,6 +7,30 @@ function detectContainer(mime: string): Container {
   if (mime.includes("webm")) return "webm";
   if (mime === "video/mp4") return "mp4";
   return "other";
+}
+
+/** Смотрим на опорный кадр из середины: первый в файле почти всегда обычный. */
+async function hasCra(
+  video: InputVideoTrack,
+  durationS: number | null,
+): Promise<boolean> {
+  try {
+    if ((await video.getCodec()) !== "hevc") return false;
+    const { EncodedPacketSink } = await import("mediabunny");
+    const config = await video.getDecoderConfig();
+    const hvcc = config?.description;
+    if (!hvcc) return false;
+    const bytes = ArrayBuffer.isView(hvcc)
+      ? new Uint8Array(hvcc.buffer, hvcc.byteOffset, hvcc.byteLength)
+      : new Uint8Array(hvcc);
+    const packet = await new EncodedPacketSink(video).getKeyPacket(
+      (durationS ?? 0) / 2,
+    );
+    // в байте 21 лежит, сколько байт занимает длина каждой части кадра
+    return packet !== null && isCra(packet.data, (bytes[21]! & 3) + 1);
+  } catch {
+    return false;
+  }
 }
 
 export async function readFileInfo(file: Blob): Promise<FileInfo | null> {
@@ -19,6 +45,7 @@ export async function readFileInfo(file: Blob): Promise<FileInfo | null> {
     const format = await input.getFormat();
     const video = await input.getPrimaryVideoTrack();
     const tracks = await input.getAudioTracks();
+    const durationS = await input.getDurationFromMetadata();
     const audio: AudioTrackInfo[] = [];
 
     for (const track of tracks) {
@@ -41,6 +68,8 @@ export async function readFileInfo(file: Blob): Promise<FileInfo | null> {
       mime: format.mimeType,
       videoCodecString: video ? await video.getCodecParameterString() : null,
       audio,
+      durationMs: durationS ? Math.round(durationS * 1000) : null,
+      cra: video ? await hasCra(video, durationS) : false,
     };
   } catch {
     return null;
