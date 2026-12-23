@@ -14,7 +14,11 @@ import {
   STUB_ROOM_IDS,
 } from "./sync";
 
-vi.mock("./analytics", () => ({ track: vi.fn() }));
+vi.mock("./analytics", () => ({
+  track: vi.fn(),
+  needsAnalyticsConsent: () => false,
+  setAnalyticsConsent: vi.fn(),
+}));
 
 vi.mock("./sync", async (importOriginal) => {
   const sync = await importOriginal<typeof import("./sync")>();

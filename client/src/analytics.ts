@@ -33,10 +33,43 @@ function counterId(): number | undefined {
 
 let initialized = false;
 
+type AnalyticsConsent = "accepted" | "rejected";
+
+const consentKey = "watch-together:analytics-consent";
+let currentConsent: AnalyticsConsent | undefined;
+
+function getAnalyticsConsent(): AnalyticsConsent | undefined {
+  if (currentConsent) return currentConsent;
+
+  try {
+    const saved = window.localStorage.getItem(consentKey);
+    if (saved === "accepted" || saved === "rejected") return saved;
+  } catch {
+    // Если браузер запретил хранилище, выбор действует до перезагрузки.
+  }
+}
+
+export function needsAnalyticsConsent(): boolean {
+  return counterId() !== undefined && getAnalyticsConsent() === undefined;
+}
+
+export function setAnalyticsConsent(consent: AnalyticsConsent): void {
+  currentConsent = consent;
+
+  try {
+    window.localStorage.setItem(consentKey, consent);
+  } catch {
+    // Выбор уже сохранён в памяти текущей страницы.
+  }
+
+  if (consent === "accepted") initAnalytics();
+}
+
 export function initAnalytics(): void {
   try {
     const id = counterId();
-    if (id === undefined || initialized) return;
+    if (id === undefined || initialized || getAnalyticsConsent() !== "accepted")
+      return;
 
     if (!window.ym) {
       // Метрика прочитает очередь, когда её скрипт загрузится.
@@ -62,7 +95,7 @@ export function initAnalytics(): void {
 export function track(goal: AnalyticsGoal): void {
   try {
     const id = counterId();
-    if (id === undefined) return;
+    if (id === undefined || getAnalyticsConsent() !== "accepted") return;
 
     window.ym?.(id, "reachGoal", goal);
   } catch {

@@ -5,8 +5,15 @@ import RoomView from "./components/RoomView.vue";
 import { useMediaConnection } from "./livekit/connection.ts";
 import { ref, useTemplateRef, watch } from "vue";
 import { hasSavedSession, takeSavedSession } from "./room-session.ts";
+import { needsAnalyticsConsent, setAnalyticsConsent } from "./analytics";
 
 const roomStore = useRoomStore();
+const showAnalyticsBanner = ref(needsAnalyticsConsent());
+
+function chooseAnalytics(consent: "accepted" | "rejected"): void {
+  setAnalyticsConsent(consent);
+  showAnalyticsBanner.value = false;
+}
 // сам подключается к LiveKit после входа в комнату и отключается при выходе
 const media = useMediaConnection();
 const roomView = useTemplateRef<InstanceType<typeof RoomView>>("roomView");
@@ -73,6 +80,22 @@ watch(
       :room="roomStore.room"
       @leave="leaveRoom"
     />
+    <aside
+      v-if="showAnalyticsBanner"
+      class="analytics-banner"
+      aria-label="Настройки аналитики"
+    >
+      <p>
+        С вашего разрешения мы используем Яндекс Метрику и файлы cookie, чтобы
+        понять, какими функциями сайта пользуются зрители.
+      </p>
+      <div class="analytics-banner-actions">
+        <el-button @click="chooseAnalytics('rejected')">Отклонить</el-button>
+        <el-button type="primary" @click="chooseAnalytics('accepted')">
+          Разрешить аналитику
+        </el-button>
+      </div>
+    </aside>
   </main>
 </template>
 
@@ -82,5 +105,35 @@ watch(
   min-height: 100svh;
   margin: 0;
   place-items: center;
+}
+.analytics-banner {
+  position: fixed;
+  z-index: 20;
+  right: 1rem;
+  bottom: 1rem;
+  left: 1rem;
+  max-width: 32rem;
+  margin-inline: auto;
+  padding: 1rem;
+  border: 1px solid #625a87;
+  border-radius: 0.75rem;
+  background: #222032;
+  color: #fff;
+}
+
+.analytics-banner p {
+  margin: 0 0 0.75rem;
+  text-align: center;
+}
+
+.analytics-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.analytics-banner-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 </style>
