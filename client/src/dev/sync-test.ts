@@ -88,7 +88,7 @@ function render(state: SyncState): void {
       const me = peer.peerId === room.you ? " (я)" : "";
       const p = peer.presence;
       const report = p
-        ? `${p.playerState}, готов к rev ${p.appliedRev}, буфер ${seconds(p.bufferedAheadMs)} с, отклонение ${p.deviationMs ?? "—"} мс, rtt ${p.rttMs} мс`
+        ? `${p.playerState}, готов к rev ${p.appliedRev}, буфер ${seconds(p.bufferedAheadMs)} с, отклонение ${p.deviationMs ?? "—"} мс, rtt ${p.rttMs} мс, подстройка ${p.health}`
         : "отчёта ещё нет";
       lines.push(`  ${peer.name}${me} — ${peer.connection}, ${report}`);
     }

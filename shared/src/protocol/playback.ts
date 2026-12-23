@@ -28,6 +28,8 @@ export const PlaybackIntentSchema = defineMessage(
     z.object({ action: z.literal("play") }),
     z.object({ action: z.literal("pause") }),
     z.object({ action: z.literal("seek"), positionMs: MsSchema }),
+    // подождать отставших: комната встает на барьер с текущей позиции
+    z.object({ action: z.literal("wait") }),
   ]),
 );
 
@@ -43,7 +45,7 @@ export const PlaybackHoldSchema = defineMessage(
     /** Ревизия состояния waiting, к которой относится удержание. */
     rev: RevSchema,
     waitingFor: z.array(PeerIdSchema),
-    reason: z.enum(["buffering", "seeking", "no-source"]),
+    reason: z.enum(["buffering", "seeking", "lagging", "no-source"]),
     deadline: ServerTimeSchema,
   }),
 );

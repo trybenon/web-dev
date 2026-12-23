@@ -15,6 +15,7 @@ export type {
   SourceView,
   SyncClient,
   SyncError,
+  SyncHealth,
   SyncState,
 } from "./types";
 export type { SyncClientOptions } from "./client";

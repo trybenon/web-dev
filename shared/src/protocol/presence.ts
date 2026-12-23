@@ -7,6 +7,8 @@ import {
   ServerTimeSchema,
 } from "./common.js";
 
+/** Состояние контура подстройки*/
+export const SyncHealthSchema = z.enum(["ok", "catching_up", "failed"]);
 /** Отчёт клиента о готовности (docs/sync-start.md, раздел 3). */
 export const PresenceSchema = z.object({
   /** readyState элемента video. */
@@ -22,6 +24,7 @@ export const PresenceSchema = z.object({
   appliedRev: z.number().int().min(-1),
   /** Больше 10 с не бывает; без предела один клиент отодвинул бы старт для всех. */
   rttMs: MsSchema.max(10_000),
+  health: SyncHealthSchema,
 });
 
 /** То же по одному участнику в рассылке сервера. */
@@ -42,5 +45,6 @@ export const PresenceSyncSchema = defineMessage(
   z.object({ peers: z.array(PeerPresenceSchema) }),
 );
 
+export type SyncHealth = z.infer<typeof SyncHealthSchema>;
 export type Presence = z.infer<typeof PresenceSchema>;
 export type PeerPresence = z.infer<typeof PeerPresenceSchema>;

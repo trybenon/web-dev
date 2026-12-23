@@ -102,7 +102,9 @@ export type ToWorker =
   | { type: "player:visible" }
   /** Запросить пропуск в LiveKit; ответ придёт с тем же requestId. */
   | { type: "mediaToken"; requestId: string }
-  | { type: "dispose" };
+  | { type: "dispose" }
+  /** «Синхронизироваться заново»: заново применить команду комнаты. */
+  | { type: "resync" };
 
 export type FromWorker =
   | { type: "state"; state: SyncState }

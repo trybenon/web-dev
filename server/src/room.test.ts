@@ -51,6 +51,7 @@ function ready(rev: number, extra: Partial<Presence> = {}): Presence {
     deviationAt: 0,
     appliedRev: rev,
     rttMs: 0,
+    health: "ok",
     ...extra,
   };
 }
@@ -622,6 +623,136 @@ describe("Room: снимок во время ожидания", () => {
       expect(types(room.tick(11_000))).toEqual(["playback:state"]);
     },
   );
+});
+
+describe("Room: подождать отставших", () => {
+  /** Двое смотрят: p1 готов, p2 только вошёл и ещё грузится. */
+  function playingWithNewcomer(): Room {
+    const room = roomWith(1);
+    room.presence("p1", ready(0), 0);
+    room.intent("p1", { action: "play" }, 0);
+    room.presence("p1", ready(room.playback.rev), 100);
+    room.join("p2", "P2", "token-2");
+    room.presence(
+      "p2",
+      ready(room.playback.rev, { readyState: 1, bufferedAheadMs: 0 }),
+      2_000,
+    );
+    return room;
+  }
+
+  it("во время игры встаёт на барьер с текущей позиции и ждёт новичка", () => {
+    const room = playingWithNewcomer();
+    expect(room.playback.status).toBe("playing");
+    const { rev: playingRev, anchorServerTime: anchor } = room.playback;
+
+    const out = room.intent("p1", { action: "wait" }, 10_000);
+
+    expect(types(out)).toEqual(["playback:state", "playback:hold"]);
+    expect(room.playback).toMatchObject({
+      rev: playingRev + 1,
+      status: "waiting",
+      setBy: "p1",
+    });
+    // позиция — где комната была в момент просьбы
+    expect(room.playback.positionMs).toBe(10_000 - anchor);
+    expect(out[1]).toMatchObject({
+      msg: {
+        payload: {
+          reason: "lagging",
+          waitingFor: ["p1", "p2"],
+          deadline: 10_000 + room.config.barrierTimeoutMs,
+        },
+      },
+    });
+
+    // p1 быстро готов, новичок ещё нет — ждём только его
+    const waitRev = room.playback.rev;
+    expect(room.presence("p1", ready(waitRev), 10_300)).toMatchObject([
+      { msg: { type: "playback:hold", payload: { waitingFor: ["p2"] } } },
+    ]);
+    // новичок догрузился — старт для всех с той же позиции
+    const out2 = room.presence("p2", ready(waitRev), 14_000);
+    expect(types(out2)).toEqual(["playback:state"]);
+    expect(room.playback).toMatchObject({
+      status: "playing",
+      positionMs: 10_000 - anchor,
+    });
+  });
+
+  it("не дождались к дедлайну — стартуем без отставшего", () => {
+    const room = playingWithNewcomer();
+    room.intent("p2", { action: "wait" }, 10_000);
+    room.presence("p1", ready(room.playback.rev), 10_300);
+    expect(room.tick(15_000)).toEqual([]);
+    const out = room.tick(10_000 + room.config.barrierTimeoutMs);
+    expect(types(out)).toEqual(["playback:state"]);
+    expect(room.playback.status).toBe("playing");
+    expect(room.waitingFor).toEqual([]);
+  });
+
+  /**
+   * В комнате общий файл. p1 смотрит, p2 выбрал видео, но метаданных ещё нет,
+   * поэтому и сверки от него нет.
+   */
+  function playingWithUnchecked(): Room {
+    const room = roomWith(2);
+    room.proposeSource("p1", { ...offer, durationMs: 120_000 }, 0);
+    room.matchSource("p1", 1, true, 0);
+    room.presence("p1", ready(room.playback.rev), 0);
+    room.intent("p1", { action: "play" }, 0);
+    room.presence("p1", ready(room.playback.rev), 100);
+    room.presence("p2", ready(-1, { readyState: 0, bufferedAheadMs: 0 }), 500);
+    return room;
+  }
+
+  it("ждёт и того, кто ещё не сверил файл: старт после сверки и загрузки", () => {
+    const room = playingWithUnchecked();
+    expect(room.playback.status).toBe("playing");
+    room.intent("p1", { action: "wait" }, 5_000);
+    const rev = room.playback.rev;
+    room.presence("p1", ready(rev), 5_100);
+    expect(room.waitingFor).toEqual(["p2"]);
+
+    // файл совпал, но ещё не догрузился — ждём дальше
+    room.matchSource("p2", 1, true, 6_000);
+    expect(room.waitingFor).toEqual(["p2"]);
+
+    room.presence("p2", ready(rev), 7_000);
+    expect(room.playback.status).toBe("playing");
+  });
+
+  it("файл новичка не совпал — дольше не ждём", () => {
+    const room = playingWithUnchecked();
+    room.intent("p1", { action: "wait" }, 5_000);
+    room.presence("p1", ready(room.playback.rev), 5_100);
+    room.matchSource("p2", 1, false, 6_000);
+    expect(room.playback.status).toBe("playing");
+  });
+
+  it("обычные запуск и перемотка несверенного по-прежнему не ждут", () => {
+    const room = playingWithUnchecked();
+    room.intent("p1", { action: "seek", positionMs: 30_000 }, 5_000);
+    expect(room.waitingFor).toEqual(["p1"]);
+  });
+
+  it("на паузе и во время ожидания просьба ничего не меняет", () => {
+    const room = roomWith(2);
+    room.presence("p1", ready(0), 0);
+    expect(room.intent("p1", { action: "wait" }, 1_000)).toEqual([]);
+    room.intent("p1", { action: "play" }, 2_000);
+    expect(room.playback.status).toBe("waiting");
+    const rev = room.playback.rev;
+    expect(room.intent("p2", { action: "wait" }, 2_500)).toEqual([]);
+    expect(room.playback.rev).toBe(rev);
+  });
+
+  it("просьба не участника — not_joined", () => {
+    const room = playingWithNewcomer();
+    expect(room.intent("x", { action: "wait" }, 3_000)).toMatchObject([
+      { to: "x", msg: { payload: { code: "not_joined" } } },
+    ]);
+  });
 });
 
 it("does not hold startup for mismatched, exhausted or unchecked copies", () => {
