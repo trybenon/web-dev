@@ -6,4 +6,4 @@ Vue 3, TypeScript, Vite, Pinia и Element Plus.
 и `<script setup lang="ts">`.
 
 Команды запуска, сборки и проверок описаны в
-[корневом README](../README.md).
+[документации разработчика](../docs/development.md).
