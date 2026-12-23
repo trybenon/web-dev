@@ -12,14 +12,14 @@ export function fileCheckMessage(prediction: Verdict, probe: PlaybackProbe) {
 
   if (probe === "no-picture") {
     return {
-      text: "Браузер не показывает картинку этого видео.",
+      text: "Браузер не показывает картинку этого видео. Попробуйте запустить в другом браузере.",
       canOfferAudioFix: false,
     };
   }
 
   if (prediction.status === "unsupported") {
     return {
-      text: "По прогнозу браузер не поддерживает видео в этом файле.",
+      text: "Этот браузер не поддерживает видео из файла. Попробуйте запустить в другом браузере.",
       canOfferAudioFix: false,
     };
   }
@@ -42,7 +42,7 @@ export function fileCheckMessage(prediction: Verdict, probe: PlaybackProbe) {
     return prediction.reason === "no-audio"
       ? { text: "В файле нет звуковой дорожки.", canOfferAudioFix: false }
       : {
-          text: "Видео может воспроизводиться без звука.",
+          text: "Этот браузер не играет звук из файла.",
           canOfferAudioFix: true,
         };
   }

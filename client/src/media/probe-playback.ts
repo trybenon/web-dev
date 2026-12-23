@@ -17,7 +17,7 @@ type VideoWithAudioInfo = HTMLVideoElement & {
 const PROBE_SECONDS = 1.2;
 const TIMEOUT_MS = 5_000;
 
-export async function probePlayback(file: File): Promise<PlaybackProbe> {
+export async function probePlayback(file: Blob): Promise<PlaybackProbe> {
   const video = document.createElement("video") as VideoWithAudioInfo;
   const url = URL.createObjectURL(file);
   const listeners = new AbortController();
