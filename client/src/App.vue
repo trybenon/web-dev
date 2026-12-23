@@ -67,7 +67,6 @@ watch(
       :room-gone="roomGone"
       @before-enter="roomView?.unlockPlayer()"
     />
-
     <RoomView
       v-show="roomStore.room !== null"
       ref="roomView"

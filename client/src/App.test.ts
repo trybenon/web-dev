@@ -5,6 +5,7 @@ import ElementPlus from "element-plus";
 import { createPinia, disposePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App.vue";
+import RoomEntryForm from "./components/RoomEntryForm.vue";
 import {
   createPlayerBridge,
   createStubSyncClient,
@@ -200,7 +201,7 @@ describe("App", () => {
     await submitName(app, "Семён");
 
     expect(unlock).toHaveBeenCalledBefore(createRoom);
-    expect(app.find("form").exists()).toBe(false);
+    expect(app.findComponent(RoomEntryForm).exists()).toBe(false);
     expect(app.get("video").element).toBe(video.element);
     expect(app.get(".room-view").attributes("style")).not.toContain(
       "display: none",
