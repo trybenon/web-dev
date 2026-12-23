@@ -17,37 +17,95 @@
   border-bottom: 1px solid var(--border);
   font-size: 14px;
   overflow-wrap: anywhere;
+}
+
+.participant-list-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
+.participant-list-volume {
+  flex: 1 1 0;
+  min-width: 80px;
+}
+
 .participant-list-status {
   color: var(--text);
   font-size: 13px;
   text-align: end;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.participant-list-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 35%;
+}
+
+.participant-list-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.participant-list-microphone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 24px;
+  height: 26px;
+  border-radius: 3px;
+  cursor: help;
+}
+
+.participant-list-microphone img {
+  display: block;
+}
+
+.participant-list-microphone-idle img {
+  filter: brightness(0.8);
 }
 
 .participant-list-states {
-  display: grid;
-  justify-items: end;
-  gap: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 35%;
+}
+
+.participant-list-heading-self .participant-list-name {
+  max-width: 65%;
 }
 
 .participant-list-source {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  color: var(--text);
-  font-size: 12px;
-  text-align: end;
+  justify-content: center;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 26px;
+  border-radius: 3px;
+  cursor: help;
 }
 
-.participant-list-source svg {
-  flex-shrink: 0;
+.participant-list-source img {
+  display: block;
 }
 
-.participant-list-mismatch {
-  color: var(--el-color-warning);
+.participant-list-source:focus-visible,
+.participant-list-microphone:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
 }

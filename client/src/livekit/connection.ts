@@ -12,6 +12,7 @@ export const useMediaConnection = defineStore("media", () => {
   const status = shallowRef<MediaStatus>("off");
   const error = shallowRef<SyncError | null>(null);
   const room = shallowRef<Room | null>(null);
+  const preferredMicrophoneId = shallowRef("");
   /** Номер попытки: ответы и события прошлых попыток пропускаем. */
   let attempt = 0;
 
@@ -58,9 +59,9 @@ export const useMediaConnection = defineStore("media", () => {
   }
 
   async function connect(): Promise<void> {
-    release();
     const current = ++attempt;
     status.value = "connecting";
+    release();
     error.value = null;
     try {
       // livekit-client большой: грузим отдельным файлом и только после входа
@@ -69,7 +70,11 @@ export const useMediaConnection = defineStore("media", () => {
         import("livekit-client"),
       ]);
       if (current !== attempt) return; // пока ждали, вышли или начали заново
-      const next = new livekit.Room();
+      const deviceId = preferredMicrophoneId.value;
+      const next = new livekit.Room({
+        audioCaptureDefaults: deviceId ? { deviceId: { exact: deviceId } } : {},
+        publishDefaults: { stopMicTrackOnMute: true },
+      });
       listen(next, current, livekit);
       room.value = next;
       await next.connect(credentials.serverUrl, credentials.token);
@@ -100,5 +105,5 @@ export const useMediaConnection = defineStore("media", () => {
 
   onScopeDispose(disconnect);
 
-  return { status, error, room, connect, disconnect };
+  return { status, error, room, preferredMicrophoneId, connect, disconnect };
 });

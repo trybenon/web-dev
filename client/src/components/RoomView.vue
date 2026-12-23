@@ -18,6 +18,8 @@ import generatedDemoFingerprint from "../media/demo-fingerprint.json";
 import { compareFingerprints, fingerprintFile } from "../media/fingerprint";
 import { useRoomStore } from "../useRoomStore";
 
+import RoomVoiceControls from "./RoomVoiceControls.vue";
+
 import RoomPlayer from "./RoomPlayer.vue";
 import RoomVideoSelection from "./RoomVideoSelection.vue";
 import RoomSettings from "./RoomSettings.vue";
@@ -27,6 +29,9 @@ import inviteIcon from "../assets/room/inviteIcon.svg";
 import exitIcon from "../assets/room/exitIcon.svg";
 import exitIconRed from "../assets/room/exitIconRed.svg";
 import changeVideoIcon from "../assets/room/changeFileIcon.svg";
+
+import { checkFile } from "../media/check-file";
+import { fileCheckMessage } from "../media/file-check-message";
 
 const props = defineProps<{ room: RoomView | null }>();
 const emit = defineEmits<{ leave: [] }>();
@@ -43,6 +48,43 @@ type SelectedVideo =
   { kind: "demo" } | { kind: "local"; file: File; url: string };
 
 const selectedVideo = ref<SelectedVideo | null>(null);
+const audioCheckMessage = ref<ReturnType<typeof fileCheckMessage> | null>(null);
+const isAudioChecking = ref(false);
+
+watch(selectedVideo, async (selection, _, onCleanup) => {
+  audioCheckMessage.value = null;
+  isAudioChecking.value = false;
+
+  if (selection?.kind !== "local") return;
+
+  let cancelled = false;
+  onCleanup(() => {
+    cancelled = true;
+  });
+
+  isAudioChecking.value = true;
+
+  try {
+    const result = await checkFile(selection.file);
+    if (!cancelled) {
+      audioCheckMessage.value = fileCheckMessage(
+        result.prediction,
+        result.probe,
+      );
+    }
+  } catch {
+    if (!cancelled) {
+      audioCheckMessage.value = {
+        text: "Не удалось проверить совместимость файла.",
+        canOfferAudioFix: false,
+      };
+    }
+  } finally {
+    if (!cancelled) {
+      isAudioChecking.value = false;
+    }
+  }
+});
 // Отпечаток передаётся воркеру, поэтому его поля должны оставаться обычными объектами.
 const localFingerprint = shallowRef<Fingerprint | null>(null);
 const isFingerprintLoading = ref(false);
@@ -445,10 +487,20 @@ onBeforeUnmount(() => {
         >
           <template #source-notices>
             <div
-              v-if="videoUrl && (sourceDescription || visibleSourceNotice)"
+              v-if="
+                videoUrl &&
+                (sourceDescription ||
+                  visibleSourceNotice ||
+                  isAudioChecking ||
+                  audioCheckMessage)
+              "
               class="room-view-source"
             >
-              <div v-if="visibleSourceNotice" role="status">
+              <div
+                v-if="visibleSourceNotice"
+                class="room-view-source-match-status"
+                role="status"
+              >
                 <button
                   v-if="collapsibleSourceNotice"
                   type="button"
@@ -479,6 +531,10 @@ onBeforeUnmount(() => {
               </div>
               <p v-if="sourceDescription" class="room-view-source-name">
                 {{ sourceDescription }}
+              </p>
+              <p v-if="isAudioChecking" role="status">Проверяем звук…</p>
+              <p v-else-if="audioCheckMessage" role="status">
+                {{ audioCheckMessage.text }}
               </p>
             </div>
           </template>
@@ -581,6 +637,9 @@ onBeforeUnmount(() => {
               <img :src="inviteIcon" alt="" />
             </el-button>
           </el-tooltip>
+        </div>
+        <div class="room-view-toolbar-centre">
+          <RoomVoiceControls v-if="room" />
         </div>
         <div class="room-view-toolbar-right">
           <el-tooltip

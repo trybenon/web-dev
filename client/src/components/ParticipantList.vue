@@ -2,6 +2,30 @@
 import { computed } from "vue";
 import type { RoomView, SourceView } from "../sync";
 import { peerStatus } from "./peer-status";
+import fileUnknownIcon from "../assets/room/fileUnknownIcon.svg";
+import fileMatchedIcon from "../assets/room/fileMatchedIcon.svg";
+import fileMismatchIcon from "../assets/room/fileMismatchIcon.svg";
+import participantMicrophoneIcon from "../assets/room/participantMicrophoneIcon.svg";
+import participantMicrophoneMutedIcon from "../assets/room/participantMicrophoneMutedIcon.svg";
+import participantMicrophoneDisconnectedIcon from "../assets/room/participantMicrophoneDisconnectedIcon.svg";
+import { useParticipantAudio } from "../livekit/participant-audio";
+import { useParticipantVolume } from "../livekit/participant-volume";
+import VolumeControl from "./VolumeControl.vue";
+
+const audio = useParticipantAudio();
+const volume = useParticipantVolume();
+const audioLabels = {
+  unavailable: "недоступен",
+  muted: "выключен",
+  idle: "включён",
+  speaking: "активен",
+};
+const audioIcons = {
+  unavailable: participantMicrophoneDisconnectedIcon,
+  muted: participantMicrophoneMutedIcon,
+  idle: participantMicrophoneIcon,
+  speaking: participantMicrophoneIcon,
+};
 
 const props = defineProps<{
   peers: RoomView["peers"];
@@ -11,6 +35,7 @@ const props = defineProps<{
 
 const participants = computed(() =>
   props.peers.map((peer) => {
+    const audioStatus = audio.statusFor(peer.peerId);
     const check = props.source?.checks.find(
       (item) => item.peerId === peer.peerId,
     );
@@ -21,8 +46,16 @@ const participants = computed(() =>
     }
     return {
       peer,
+      audioStatus,
+      volume: volume.volumeFor(peer.peerId),
+      audioLabel: `У ${peer.name} ${audioLabels[audioStatus]} микрофон`,
       status: peerStatus(peer)?.label,
       sourceStatus,
+      sourceIcon: check
+        ? check.ok
+          ? fileMatchedIcon
+          : fileMismatchIcon
+        : fileUnknownIcon,
       mismatch: check?.ok === false,
     };
   }),
@@ -34,35 +67,84 @@ const participants = computed(() =>
 
   <ul class="participant-list">
     <li
-      v-for="{ peer, status, sourceStatus, mismatch } in participants"
+      v-for="{
+        peer,
+        audioStatus,
+        volume: participantVolume,
+        audioLabel,
+        status,
+        sourceStatus,
+        sourceIcon,
+        mismatch,
+      } in participants"
       :key="peer.peerId"
       class="participant-list-row"
     >
-      <span>
-        {{ peer.name }}<template v-if="peer.peerId === you"> (вы)</template>
-      </span>
-      <span class="participant-list-states">
-        <span v-if="status" class="participant-list-status">{{ status }}</span>
-        <span
-          v-if="sourceStatus"
-          class="participant-list-source"
-          :class="{ 'participant-list-mismatch': mismatch }"
-        >
-          <svg
-            v-if="mismatch"
-            width="14"
-            height="14"
-            viewBox="0 0 14 14"
-            fill="none"
-            aria-hidden="true"
+      <div
+        class="participant-list-heading"
+        :class="{ 'participant-list-heading-self': peer.peerId === you }"
+      >
+        <span class="participant-list-name">
+          <span class="participant-list-name-text" :title="peer.name"
+            >{{ peer.name
+            }}<template v-if="peer.peerId === you"> (вы)</template></span
           >
-            <circle cx="7" cy="7" r="6" stroke="currentColor" />
-            <path d="M7 3.5V7.5" stroke="currentColor" stroke-linecap="round" />
-            <circle cx="7" cy="10" r="0.7" fill="currentColor" />
-          </svg>
-          {{ sourceStatus }}
+          <el-tooltip
+            :content="audioLabel"
+            placement="top"
+            :show-arrow="false"
+            popper-class="room-toolbar-tooltip"
+          >
+            <span
+              class="participant-list-microphone"
+              :class="{
+                'participant-list-microphone-idle': audioStatus === 'idle',
+              }"
+              role="img"
+              :aria-label="audioLabel"
+              tabindex="0"
+            >
+              <img
+                :src="audioIcons[audioStatus]"
+                width="24"
+                height="24"
+                alt=""
+              />
+            </span>
+          </el-tooltip>
         </span>
-      </span>
+        <VolumeControl
+          v-if="peer.peerId !== you"
+          class="participant-list-volume"
+          :model-value="participantVolume"
+          :label="`Громкость ${peer.name}`"
+          :sound-label="`звук ${peer.name} у себя`"
+          @update:model-value="volume.setVolume(peer.peerId, $event)"
+          @toggle="volume.toggleVolume(peer.peerId)"
+        />
+        <span class="participant-list-states">
+          <el-tooltip
+            v-if="sourceStatus"
+            :content="sourceStatus"
+            placement="top"
+            :show-arrow="false"
+            popper-class="room-toolbar-tooltip"
+          >
+            <span
+              class="participant-list-source"
+              :class="{ 'participant-list-mismatch': mismatch }"
+              role="img"
+              :aria-label="sourceStatus"
+              tabindex="0"
+            >
+              <img :src="sourceIcon" width="22" height="26" alt="" />
+            </span>
+          </el-tooltip>
+          <span v-if="status" class="participant-list-status" :title="status">{{
+            status
+          }}</span>
+        </span>
+      </div>
     </li>
   </ul>
 </template>

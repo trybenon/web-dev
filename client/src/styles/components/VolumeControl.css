@@ -1,0 +1,70 @@
+.volume-control {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.volume-control-sound {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.volume-control-sound img {
+  display: block;
+  width: 18px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.volume-control-sound:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.volume-control-slider-wrap {
+  position: relative;
+  min-width: 0;
+  padding-inline: 9px;
+}
+
+.volume-control-slider {
+  --el-slider-height: 2px;
+  --el-slider-main-bg-color: var(--accent);
+  --el-slider-runway-bg-color: var(--accent);
+  --el-slider-button-size: 14px;
+  --el-slider-button-wrapper-offset: -17px;
+  --el-color-white: var(--surface);
+}
+
+.volume-control-guide {
+  position: absolute;
+  inset: 0 9px;
+  pointer-events: none;
+}
+
+.volume-control-tip {
+  position: absolute;
+  inset-block-end: calc(50% + 10px);
+  z-index: 2;
+  padding: 2px 6px;
+  visibility: hidden;
+  transform: translateX(-50%);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text-h);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.volume-control-slider-wrap:is(:hover, :focus-within) .volume-control-tip {
+  visibility: visible;
+}
