@@ -12,6 +12,7 @@ import { captureException } from "@sentry/vue";
 import { positionAt, type PlayerBridge } from "../sync";
 import { useRoomStore } from "../useRoomStore";
 import SyncActions from "./SyncActions.vue";
+import { formatTime } from "./format-time";
 import { useMovieOutput } from "../audio/useMovieOutput";
 import { useDuckedMovieVolume } from "../audio/ducking";
 import playIcon from "../assets/room/playIcon.svg";
@@ -435,11 +436,6 @@ function handleSpace(event: KeyboardEvent): void {
     showControls();
     if (!event.repeat) togglePlayback();
   }
-}
-
-function formatTime(seconds: number): string {
-  const whole = Math.floor(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
 let bridge: PlayerBridge | undefined;

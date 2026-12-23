@@ -31,6 +31,7 @@ import exitIconRed from "../assets/room/exitIconRed.svg";
 import changeVideoIcon from "../assets/room/changeFileIcon.svg";
 
 import AudioFixPanel from "./AudioFixPanel.vue";
+import { formatTime } from "./format-time";
 import type { FixMethod } from "../media/audio-fix";
 import { containerIsBad, findFix, type FixOffer } from "../media/fix-offer";
 import { useAudioFix } from "../media/useAudioFix";
@@ -452,7 +453,7 @@ const sourceDescription = computed(() => {
   const duration =
     current.durationMs === null
       ? ""
-      : ` · ${Math.round(current.durationMs / 1000)} с`;
+      : ` · ${formatTime(current.durationMs / 1000)}`;
   return `Смотрим ${current.fileName}${duration}`;
 });
 

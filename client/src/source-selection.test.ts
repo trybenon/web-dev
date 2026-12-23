@@ -171,7 +171,7 @@ describe("исправление звука", () => {
     expect(propose).toHaveBeenCalledOnce();
     expect(report).not.toHaveBeenCalled();
     expect(app.get(".room-view-source-name").text()).toBe(
-      "Смотрим film.mkv · 60 с",
+      "Смотрим film.mkv · 1:00",
     );
   });
 
@@ -188,7 +188,7 @@ describe("исправление звука", () => {
     vi.mocked(fixAudio).mockResolvedValue({ url: "/film/1.mp4", remove });
     await enterRoom();
     await chooseFile("film.mkv", NaN);
-    expect(app.get(".room-view-source-name").text()).not.toContain("60 с");
+    expect(app.get(".room-view-source-name").text()).not.toContain("1:00");
 
     const button = app.get(".audio-fix button");
     expect(button.text()).toBe("Подготовить фильм");
@@ -299,7 +299,7 @@ describe("file selection and source comparison", () => {
     await vi.advanceTimersByTimeAsync(4000);
     expect(player.find(".room-view-source-match-status").exists()).toBe(false);
     expect(player.get(".room-view-source-name").text()).toBe(
-      "Смотрим film.webm · 60 с",
+      "Смотрим film.webm · 1:00",
     );
   });
 
