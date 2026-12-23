@@ -28,6 +28,28 @@ afterEach(() => {
 });
 
 describe("analytics", () => {
+  it("does not start while an invitation is visible to the tag", async () => {
+    vi.stubEnv("VITE_YM_ID", "123");
+    window.history.replaceState(null, "", "/?room=invite-canary");
+    const { captureRoomInvitation, readRoomInvitation } =
+      await import("./room-invite");
+    const { initAnalytics, setAnalyticsConsent, track } =
+      await import("./analytics");
+    try {
+      setAnalyticsConsent("accepted");
+      expect(window.ym).toBeUndefined();
+      expect(track("room_created")).toBe(false);
+
+      captureRoomInvitation();
+      expect(window.location.search).toBe("");
+      expect(readRoomInvitation()).toBe("invite-canary");
+      initAnalytics();
+      expect(track("room_created")).toBe(true);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("does not load or send before consent or after rejection", async () => {
     vi.stubEnv("VITE_YM_ID", "123");
     const { initAnalytics, setAnalyticsConsent, track } =
@@ -74,7 +96,7 @@ describe("analytics", () => {
       document.querySelectorAll(`script[src="${scriptUrl}"]`),
     ).toHaveLength(1);
     expect(window.ym?.a).toEqual([
-      [123, "init", { webvisor: false }],
+      [123, "init", { webvisor: false, defer: true }],
       [123, "reachGoal", "room_created"],
     ]);
   });
@@ -82,13 +104,13 @@ describe("analytics", () => {
   it("keeps the application working if the vendor throws", async () => {
     vi.stubEnv("VITE_YM_ID", "123");
     window.localStorage.setItem("watch-together:analytics-consent", "accepted");
-    window.ym = vi.fn(() => {
-      throw new Error("analytics unavailable");
+    window.ym = vi.fn((...args: Parameters<NonNullable<Window["ym"]>>) => {
+      if (args[1] === "reachGoal") throw new Error("analytics unavailable");
     });
     const { initAnalytics, track } = await import("./analytics");
 
     expect(initAnalytics).not.toThrow();
-    expect(() => track("room_created")).not.toThrow();
+    expect(track("room_created")).toBe(false);
     expect(window.ym).toHaveBeenCalledWith(123, "reachGoal", "room_created");
   });
 });

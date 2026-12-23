@@ -2,6 +2,7 @@
 import { LIMITS, NameSchema, RoomIdSchema } from "@watch-together/shared";
 import { computed, ref } from "vue";
 import { useRoomStore } from "../useRoomStore.ts";
+import { readRoomInvitation } from "../room-invite";
 
 const props = defineProps<{
   /** Имя из прошлого входа, если страницу перезагрузили. */
@@ -11,7 +12,7 @@ const props = defineProps<{
 }>();
 const roomStore = useRoomStore();
 const name = ref(props.initialName ?? "");
-const roomId = new URLSearchParams(window.location.search).get("room");
+const roomId = readRoomInvitation();
 const validRoomId = roomId === null || RoomIdSchema.safeParse(roomId).success;
 const parsedName = computed(() => NameSchema.safeParse(name.value));
 const emit = defineEmits<{ beforeEnter: [] }>();

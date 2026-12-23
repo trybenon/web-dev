@@ -10,6 +10,9 @@ import "./styles/index.css";
 
 import App from "./App.vue";
 import { initAnalytics } from "./analytics";
+import { captureRoomInvitation } from "./room-invite";
+
+captureRoomInvitation();
 
 const app = createApp(App);
 

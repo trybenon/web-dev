@@ -504,25 +504,50 @@ const collapsibleSourceNotice = computed(
     roomStore.connection === "online" &&
     !proposalPending.value,
 );
-// One mismatch per selected file and source revision, even after reconnecting.
-let mismatchSelection: SelectedVideo | null = null;
-const reportedMismatchRevisions = new Set<number>();
+const reportedMismatches = new Set<string>();
 watch(
-  [collapsibleSourceNotice, selectedVideo, () => source.value?.rev],
-  ([visible, selection, rev]) => {
-    if (selection !== mismatchSelection) {
-      mismatchSelection = selection;
-      reportedMismatchRevisions.clear();
-    }
+  [
+    collapsibleSourceNotice,
+    selectedVideo,
+    () => props.room?.roomId,
+    () => source.value?.rev,
+    localFingerprint,
+  ],
+  ([visible, selection, roomId, rev, fingerprint]) => {
     if (
       !visible ||
       selection?.kind !== "local" ||
+      !roomId ||
       rev === undefined ||
-      reportedMismatchRevisions.has(rev)
+      !fingerprint
     )
       return;
-    reportedMismatchRevisions.add(rev);
-    track("file_mismatch");
+
+    const key =
+      "watch-together:file-mismatch:" +
+      JSON.stringify([
+        roomId,
+        rev,
+        fingerprint.v,
+        fingerprint.sizeBytes,
+        fingerprint.sampleBytes,
+        fingerprint.samples,
+      ]);
+    if (reportedMismatches.has(key)) return;
+
+    try {
+      if (window.sessionStorage.getItem(key) !== null) return;
+    } catch {
+      // Если хранилище недоступно, используем память страницы.
+    }
+
+    if (!track("file_mismatch")) return;
+    reportedMismatches.add(key);
+    try {
+      window.sessionStorage.setItem(key, "1");
+    } catch {
+      // Повтор в этой же странице всё равно подавит Set.
+    }
   },
 );
 const warningElapsed = ref(false);

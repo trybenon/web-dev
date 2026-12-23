@@ -6,6 +6,7 @@ import { useMediaConnection } from "./livekit/connection.ts";
 import { ref, useTemplateRef, watch } from "vue";
 import { hasSavedSession, takeSavedSession } from "./room-session.ts";
 import { needsAnalyticsConsent, setAnalyticsConsent } from "./analytics";
+import { rememberRoomInvitation } from "./room-invite";
 
 const roomStore = useRoomStore();
 const showAnalyticsBanner = ref(needsAnalyticsConsent());
@@ -18,16 +19,8 @@ function chooseAnalytics(consent: "accepted" | "rejected"): void {
 const media = useMediaConnection();
 const roomView = useTemplateRef<InstanceType<typeof RoomView>>("roomView");
 
-/** Комната в адресе страницы: форма входа берёт её оттуда. */
-function setRoomInUrl(roomId: string | null): void {
-  const url = new URL(window.location.href);
-  if (roomId === null) url.searchParams.delete("room");
-  else url.searchParams.set("room", roomId);
-  window.history.replaceState(window.history.state, "", url);
-}
-
 function leaveRoom(): void {
-  setRoomInUrl(null);
+  rememberRoomInvitation(null);
   media.disconnect();
   roomStore.leaveRoom();
 }
@@ -44,7 +37,7 @@ async function returnToRoom(): Promise<void> {
     return;
   }
   savedName.value = saved.name;
-  setRoomInUrl(saved.roomId);
+  rememberRoomInvitation(saved.roomId);
   if (saved.returnable) roomStore.returnToRoom(saved);
   else returning.value = false;
 }
@@ -58,7 +51,7 @@ watch(
     if (room || error?.code !== "room_not_found") return;
     // комнату закрыли, пока нас не было: предлагаем создать новую
     roomGone.value = true;
-    setRoomInUrl(null);
+    rememberRoomInvitation(null);
   },
 );
 </script>

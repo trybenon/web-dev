@@ -9,7 +9,7 @@ export type AnalyticsGoal =
   | "audio_fix_started";
 
 type MetricaCall =
-  | [id: number, method: "init", options: { webvisor: false }]
+  | [id: number, method: "init", options: { webvisor: false; defer: true }]
   | [id: number, method: "reachGoal", goal: AnalyticsGoal];
 
 type Metrica = ((...args: MetricaCall) => void) & {
@@ -65,10 +65,23 @@ export function setAnalyticsConsent(consent: AnalyticsConsent): void {
   if (consent === "accepted") initAnalytics();
 }
 
+function containsInvitation(): boolean {
+  return (
+    new URLSearchParams(window.location.search).has("room") ||
+    (document.referrer !== "" &&
+      new URL(document.referrer).searchParams.has("room"))
+  );
+}
+
 export function initAnalytics(): void {
   try {
     const id = counterId();
-    if (id === undefined || initialized || getAnalyticsConsent() !== "accepted")
+    if (
+      id === undefined ||
+      initialized ||
+      getAnalyticsConsent() !== "accepted" ||
+      containsInvitation()
+    )
       return;
 
     if (!window.ym) {
@@ -85,20 +98,29 @@ export function initAnalytics(): void {
       document.head.append(script);
     }
 
-    window.ym(id, "init", { webvisor: false });
+    window.ym(id, "init", { webvisor: false, defer: true });
     initialized = true;
   } catch {
     // Аналитика не должна мешать запуску приложения.
   }
 }
 
-export function track(goal: AnalyticsGoal): void {
+export function track(goal: AnalyticsGoal): boolean {
   try {
     const id = counterId();
-    if (id === undefined || getAnalyticsConsent() !== "accepted") return;
+    if (
+      id === undefined ||
+      !initialized ||
+      getAnalyticsConsent() !== "accepted" ||
+      containsInvitation() ||
+      !window.ym
+    )
+      return false;
 
-    window.ym?.(id, "reachGoal", goal);
+    window.ym(id, "reachGoal", goal);
+    return true;
   } catch {
     // Ошибка сбора метрик не должна мешать действию пользователя.
+    return false;
   }
 }
