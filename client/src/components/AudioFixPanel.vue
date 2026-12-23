@@ -87,7 +87,8 @@ function start(): void {
       <p v-if="state.status === 'failed'" role="alert">{{ state.message }}</p>
       <p v-else>
         {{ problem }} Копия фильма с исправленным звуком займёт около
-        {{ size }} и удалится, когда вы выйдете из комнаты.
+        {{ size }} и удалится, когда вы выйдете из комнаты. Если браузер
+        попросит разрешения хранить данные, согласитесь.
       </p>
       <div v-if="tracks.length > 1" class="audio-fix-row">
         <label :for="selectId">Дорожка</label>

@@ -65,6 +65,10 @@ async function removeFile(
 /** Занять имя для новой копии. Сам файл создаёт воркер. */
 export async function reserveCopy(): Promise<FixedCopy> {
   const folder = await openFolder();
+  // Firefox даёт сайту не больше 10 ГБ, пока человек не разрешит хранить
+  // данные, а с разрешением — до половины диска. Ответа не ждём: копия уже
+  // может писаться, а без разрешения хватит места фильму поменьше
+  void navigator.storage.persist().catch(() => false);
   const name = `${crypto.randomUUID()}.mp4`;
   const release = await holdLock(name);
 

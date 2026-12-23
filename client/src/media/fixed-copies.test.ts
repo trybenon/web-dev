@@ -6,6 +6,8 @@ let files: Set<string>;
 /** Имена, которые ещё держит остановленный воркер. */
 let busy: Set<string>;
 let locks: Set<string>;
+/** Просьба хранить данные: Firefox на неё отвечает, когда нажмут кнопку. */
+const persist = vi.fn(() => new Promise<boolean>(() => {}));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -28,6 +30,7 @@ beforeEach(() => {
   };
   vi.stubGlobal("navigator", {
     storage: {
+      persist: persist.mockClear(),
       getDirectory: async () => ({ getDirectoryHandle: async () => folder }),
     },
     locks: {
@@ -65,6 +68,11 @@ describe("копии фильма в хранилище браузера", () =>
     await vi.runAllTimersAsync();
     expect(files.size).toBe(0);
     expect(locks.size).toBe(0);
+  });
+
+  it("просит разрешение на место, но ответа не ждёт", async () => {
+    await expect(reserveCopy()).resolves.toBeDefined();
+    expect(persist).toHaveBeenCalledOnce();
   });
 
   it("файл ещё занят воркером — ждём и удаляем", async () => {
