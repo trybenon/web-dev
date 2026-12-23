@@ -2,7 +2,6 @@
 import { useRoomStore } from "./useRoomStore.ts";
 import RoomEntryForm from "./components/RoomEntryForm.vue";
 import RoomView from "./components/RoomView.vue";
-import RoomChat from "./components/RoomChat.vue";
 import { useMediaConnection } from "./livekit/connection.ts";
 import { useTemplateRef } from "vue";
 
@@ -30,11 +29,6 @@ function leaveRoom(): void {
       ref="roomView"
       :room="roomStore.room"
       @leave="leaveRoom"
-    />
-    <RoomChat
-      v-if="roomStore.room"
-      :key="roomStore.room.roomId"
-      :peers="roomStore.room.peers"
     />
   </main>
 </template>

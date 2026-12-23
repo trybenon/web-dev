@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useMediaConnection } from "../livekit/connection";
 import { prepareChatText } from "../livekit/chat-message";
 import {
@@ -23,12 +23,20 @@ interface ChatEntry extends IncomingChatMessage {
 const messages = ref<ChatEntry[]>([]);
 const sending = ref(false);
 
-const canSend = computed(
+const SEND_INTERVAL_MS = 1_000;
+const coolingDown = ref(false);
+let sendTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(sendTimer));
+
+const canAttemptSend = computed(
   () =>
     media.status === "ready" &&
     media.room !== null &&
     !sending.value &&
-    draft.value.trim() !== "",
+    !coolingDown.value,
+);
+const canSend = computed(
+  () => canAttemptSend.value && draft.value.trim() !== "",
 );
 
 function addMessage(
@@ -78,9 +86,13 @@ function setOwnStatus(
 
 async function sendOwnMessage(message: IncomingChatMessage): Promise<void> {
   const room = media.room;
-  if (!room || media.status !== "ready" || sending.value) return;
+  if (!room || !canAttemptSend.value) return;
 
   sending.value = true;
+  coolingDown.value = true;
+  sendTimer = setTimeout(() => {
+    coolingDown.value = false;
+  }, SEND_INTERVAL_MS);
   setOwnStatus(message, "sending");
 
   try {
@@ -124,7 +136,7 @@ function submit(): void {
       }}
     </p>
 
-    <ul>
+    <ul role="log" aria-label="Сообщения">
       <li
         v-for="message in messages"
         :key="`${message.senderIdentity}:${message.messageId}`"
@@ -137,7 +149,7 @@ function submit(): void {
           <small> — Не отправлено</small>
           <button
             type="button"
-            :disabled="sending || media.status !== 'ready'"
+            :disabled="!canAttemptSend"
             @click="sendOwnMessage(message)"
           >
             Повторить
@@ -147,10 +159,7 @@ function submit(): void {
     </ul>
 
     <form @submit.prevent="submit">
-      <label>
-        Сообщение
-        <input v-model="draft" />
-      </label>
+      <input v-model="draft" aria-label="Сообщение" placeholder="Сообщение" />
       <button type="submit" :disabled="!canSend">Отправить</button>
     </form>
   </section>

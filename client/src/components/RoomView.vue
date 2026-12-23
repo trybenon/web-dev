@@ -21,6 +21,7 @@ import { useRoomStore } from "../useRoomStore";
 import RoomPlayer from "./RoomPlayer.vue";
 import RoomVideoSelection from "./RoomVideoSelection.vue";
 import RoomSettings from "./RoomSettings.vue";
+import RoomChat from "./RoomChat.vue";
 
 import settingsIcon from "../assets/room/settingsIcon.svg";
 import inviteIcon from "../assets/room/inviteIcon.svg";
@@ -31,7 +32,9 @@ import changeVideoIcon from "../assets/room/changeFileIcon.svg";
 const props = defineProps<{ room: RoomView | null }>();
 const emit = defineEmits<{ leave: [] }>();
 
-const settingsOpen = ref(false);
+const sidePanel = ref<"settings" | "chat" | null>(null);
+const settingsOpen = computed(() => sidePanel.value === "settings");
+const chatOpen = computed(() => sidePanel.value === "chat");
 const player = useTemplateRef<InstanceType<typeof RoomPlayer>>("player");
 const roomStore = useRoomStore();
 const source = computed(() => roomStore.state.source.source);
@@ -406,7 +409,7 @@ watch(
   () => props.room?.roomId,
   (roomId, previousRoomId) => {
     if (roomId !== previousRoomId) {
-      settingsOpen.value = false;
+      sidePanel.value = null;
       setSelectedVideo(null);
     }
   },
@@ -420,7 +423,7 @@ onBeforeUnmount(() => {
 <template>
   <section
     class="room-view"
-    :class="{ 'room-view-with-settings': settingsOpen }"
+    :class="{ 'room-view-with-settings': sidePanel !== null }"
   >
     <div class="room-view-main">
       <div
@@ -600,6 +603,16 @@ onBeforeUnmount(() => {
             </el-button>
           </el-tooltip>
 
+          <el-button
+            v-if="room"
+            class="room-view-chat-trigger"
+            native-type="button"
+            :aria-expanded="chatOpen"
+            @click="sidePanel = chatOpen ? null : 'chat'"
+          >
+            Чат
+          </el-button>
+
           <el-tooltip
             content="Настройки"
             placement="top"
@@ -612,7 +625,7 @@ onBeforeUnmount(() => {
                 :class="{ 'room-view-action-open': settingsOpen }"
                 aria-label="Настройки"
                 :aria-expanded="settingsOpen"
-                @click="settingsOpen = !settingsOpen"
+                @click="sidePanel = settingsOpen ? null : 'settings'"
               >
                 <img :src="settingsIcon" alt="" />
               </el-button>
@@ -622,11 +635,17 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <RoomChat
+      v-if="room"
+      v-show="chatOpen"
+      :key="room.roomId"
+      :peers="room.peers"
+    />
     <RoomSettings
       v-if="settingsOpen && room"
       :room="room"
       :source="roomStore.state.source"
-      @close="settingsOpen = false"
+      @close="sidePanel = null"
       :volume="videoVolume"
       @volume-change="setVideoVolume"
       @toggle-volume="toggleVideoVolume"

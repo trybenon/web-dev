@@ -99,6 +99,7 @@ describe("RoomChat", () => {
   });
 
   it("повторяет неудачную отправку с тем же ID", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     transport.send.mockReset();
     transport.send
       .mockRejectedValueOnce(new Error("Соединение оборвалось"))
@@ -115,6 +116,16 @@ describe("RoomChat", () => {
 
       const retry = chat.get('button[type="button"]');
       expect(retry.text()).toBe("Повторить");
+      expect(retry.element).toHaveProperty("disabled", true);
+      await chat.get("input").setValue("следующее");
+      await chat.get("form").trigger("submit");
+      await retry.trigger("click");
+      expect(transport.send).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(999);
+      expect(retry.element).toHaveProperty("disabled", true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(retry.element).toHaveProperty("disabled", false);
       await retry.trigger("click");
       await flushPromises();
 
@@ -130,6 +141,7 @@ describe("RoomChat", () => {
       expect(chat.get("li").text()).toContain("Отправлено");
     } finally {
       chat.unmount();
+      vi.useRealTimers();
     }
   });
 

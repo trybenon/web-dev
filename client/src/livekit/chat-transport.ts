@@ -7,6 +7,9 @@ import {
   type ChatPayload,
 } from "./chat-message";
 
+const READ_TIMEOUT_MS = 5_000;
+const MAX_ACTIVE_READS = 8;
+
 export interface IncomingChatMessage extends ChatPayload {
   senderIdentity: string;
 }
@@ -29,26 +32,37 @@ export function listenForChatMessages(
   room: Room,
   onMessage: (message: IncomingChatMessage) => void,
 ): () => void {
+  const activeReads = new Set<AbortController>();
   let active = true;
 
   room.registerTextStreamHandler(CHAT_TOPIC, async (reader, participant) => {
+    const messageId = reader.info.attributes?.messageId;
+    if (
+      !active ||
+      !messageId ||
+      messageId.length > 64 ||
+      (reader.info.size !== undefined && reader.info.size > MAX_CHAT_BYTES) ||
+      activeReads.size >= MAX_ACTIVE_READS
+    ) {
+      // Даже если ещё не начали читать, закрываем поток в SDK.
+      await reader[Symbol.asyncIterator]().return?.();
+      return;
+    }
+
+    const read = new AbortController();
+    activeReads.add(read);
+    const timeout = setTimeout(() => read.abort(), READ_TIMEOUT_MS);
     try {
-      const messageId = reader.info.attributes?.messageId;
-
-      if (!messageId || messageId.length > 64) return;
-      if (reader.info.size !== undefined && reader.info.size > MAX_CHAT_BYTES) {
-        return;
-      }
-
       let text = "";
-      for await (const chunk of reader) {
-        if (!active || text.length + chunk.length > MAX_CHAT_CHARACTERS * 2) {
+      for await (const chunk of reader.withAbortSignal(read.signal)) {
+        if (text.length + chunk.length > MAX_CHAT_CHARACTERS * 2) {
+          // Выход из итератора отменяет чтение в SDK.
           return;
         }
         text += chunk;
       }
 
-      if (!active || !isValidChatText(text)) return;
+      if (!active || read.signal.aborted || !isValidChatText(text)) return;
 
       onMessage({
         messageId,
@@ -56,12 +70,16 @@ export function listenForChatMessages(
         senderIdentity: participant.identity,
       });
     } catch {
-      // Если поток оборвался, не показываем половину сообщения.
+      // При отмене или обрыве не показываем незавершённое сообщение.
+    } finally {
+      clearTimeout(timeout);
+      activeReads.delete(read);
     }
   });
 
   return () => {
     active = false;
     room.unregisterTextStreamHandler(CHAT_TOPIC);
+    for (const read of activeReads) read.abort();
   };
 }
