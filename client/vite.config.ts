@@ -31,6 +31,8 @@ export default defineConfig(({ mode }) => ({
     },
   },
   server: {
+    host: "0.0.0.0",
+    // allowedHosts: ["recital-motivate-deskwork.ngrok-free.dev"],
     port: 5173,
     strictPort: true,
     proxy: {

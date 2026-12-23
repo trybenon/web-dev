@@ -130,6 +130,10 @@ body {
   margin: 0;
 }
 
+html:has(.room-player-expanded) {
+  overflow: hidden;
+}
+
 h1,
 h2 {
   font-family: var(--heading);

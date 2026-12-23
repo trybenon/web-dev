@@ -65,3 +65,36 @@
 .room-settings-ducking-switch.is-checked {
   --el-color-white: var(--surface);
 }
+
+.room-view-mobile .room-settings {
+  position: relative;
+  min-height: 100%;
+  box-sizing: border-box;
+  border: 0;
+  padding: 24px 16px 16px;
+  gap: 8px;
+}
+
+.room-view-mobile .room-settings-close {
+  position: absolute;
+  inset: 12px 12px auto auto;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+}
+
+.room-view-mobile .room-settings-volume,
+.room-view-mobile .room-settings-ducking {
+  font-size: 15px;
+  min-height: 44px;
+}
+
+.room-view-mobile .room-settings-volume {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.room-view-mobile .room-settings-ducking-switch {
+  min-width: 44px;
+  min-height: 44px;
+}

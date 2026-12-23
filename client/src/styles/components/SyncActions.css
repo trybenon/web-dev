@@ -32,20 +32,21 @@
 }
 
 /* на телефоне вдвое крупная плашка закрыла бы полвидео */
-@media (width <= 720px) {
-  .sync-actions {
-    inset-inline-end: 8px;
-    inset-block-start: 8px;
-    gap: 8px;
-    max-width: calc(100% - 16px);
-    padding: 6px 6px 6px 10px;
-    border-radius: 8px;
-    font-size: 16px;
-  }
+.room-view-mobile .sync-actions {
+  inset-inline-end: 8px;
+  inset-block-start: calc(62px + env(safe-area-inset-top));
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: calc(100% - 16px);
+  padding: 6px 6px 6px 10px;
+  border-radius: 8px;
+  font-size: 16px;
+}
 
-  .sync-actions-button {
-    padding: 5px 10px;
-    border-width: 1px;
-    border-radius: 6px;
-  }
+.room-view-mobile .sync-actions-button {
+  min-height: 44px;
+  white-space: normal;
+  padding: 5px 10px;
+  border-width: 1px;
+  border-radius: 6px;
 }

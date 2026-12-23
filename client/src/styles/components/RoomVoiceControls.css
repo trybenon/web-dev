@@ -47,7 +47,7 @@
 
   position: fixed;
   z-index: 2100;
-  inset-block-start: 16px;
+  inset-block-start: max(16px, env(safe-area-inset-top));
   inset-inline-start: 50%;
   width: max-content;
   max-width: calc(100% - 32px);
@@ -57,4 +57,21 @@
 
 .room-voice-notice.room-voice-notice-error {
   --room-voice-notice-border: var(--el-color-error-light-8);
+}
+
+.room-view-mobile .room-voice-controls {
+  display: contents;
+}
+
+.room-view-mobile .room-voice-controls > :not(.room-voice-microphone-trigger) {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  order: 1;
+  justify-self: center;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.room-view-mobile .room-voice-controls button {
+  min-height: 44px;
 }

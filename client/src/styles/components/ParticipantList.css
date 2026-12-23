@@ -109,3 +109,33 @@
   outline: 1px solid var(--accent);
   outline-offset: 2px;
 }
+
+.room-view-mobile .participant-list-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.room-view-mobile .participant-list-name,
+.room-view-mobile .participant-list-states {
+  max-width: none;
+}
+
+.room-view-mobile .participant-list-volume {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.room-view-mobile .participant-list-states {
+  max-width: 140px;
+}
+
+.room-view-mobile .participant-list-status {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+.room-view-mobile .participant-list-microphone,
+.room-view-mobile .participant-list-source {
+  flex-basis: 44px;
+  height: 44px;
+}

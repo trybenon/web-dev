@@ -64,4 +64,23 @@ function handleDrop(event: DragEvent): void {
   gap: 12px;
   padding: 12px;
 }
+
+.room-view-mobile .room-video-selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.room-view-mobile .room-video-selection-actions .el-button {
+  min-height: 44px;
+  margin: 0;
+  font-size: 16px;
+}
+
+@media (pointer: coarse) {
+  .room-video-selection p {
+    display: none;
+  }
+}
 </style>

@@ -23,6 +23,7 @@ import RoomVoiceControls from "./RoomVoiceControls.vue";
 import RoomPlayer from "./RoomPlayer.vue";
 import RoomVideoSelection from "./RoomVideoSelection.vue";
 import RoomSettings from "./RoomSettings.vue";
+import RoomPanel from "./RoomPanel.vue";
 
 import settingsIcon from "../assets/room/settingsIcon.svg";
 import inviteIcon from "../assets/room/inviteIcon.svg";
@@ -41,6 +42,17 @@ const props = defineProps<{ room: RoomView | null }>();
 const emit = defineEmits<{ leave: [] }>();
 
 const settingsOpen = ref(false);
+const mobileQuery = window.matchMedia?.(
+  "(max-width: 1024px), (pointer: coarse)",
+);
+const mobile = ref(mobileQuery?.matches ?? false);
+
+function updateLayout(event: MediaQueryListEvent) {
+  mobile.value = event.matches;
+}
+
+mobileQuery?.addEventListener("change", updateLayout);
+
 const player = useTemplateRef<InstanceType<typeof RoomPlayer>>("player");
 const roomStore = useRoomStore();
 const source = computed(() => roomStore.state.source.source);
@@ -434,6 +446,13 @@ watch(
 const sourceDescription = computed(() => {
   const current = source.value;
   if (!current) return "";
+  // В мобильном плеере название демо уже указано в ссылке на ролик.
+  if (
+    mobile.value &&
+    selectedVideo.value?.kind === "demo" &&
+    comparison.value?.kind === "match"
+  )
+    return "";
   const duration =
     current.durationMs === null
       ? ""
@@ -492,6 +511,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  mobileQuery?.removeEventListener("change", updateLayout);
   setSelectedVideo(null);
 });
 </script>
@@ -499,7 +519,10 @@ onBeforeUnmount(() => {
 <template>
   <section
     class="room-view"
-    :class="{ 'room-view-with-settings': settingsOpen }"
+    :class="{
+      'room-view-mobile': mobile,
+      'room-view-with-settings': settingsOpen && !mobile,
+    }"
   >
     <div class="room-view-main">
       <div
@@ -659,6 +682,7 @@ onBeforeUnmount(() => {
         >
         <div class="room-view-toolbar-left">
           <el-tooltip
+            :disabled="mobile"
             content="Выйти"
             placement="top"
             :show-arrow="false"
@@ -675,6 +699,7 @@ onBeforeUnmount(() => {
           </el-tooltip>
 
           <el-tooltip
+            :disabled="mobile"
             content="Скопировать ссылку"
             placement="top"
             :show-arrow="false"
@@ -694,6 +719,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="room-view-toolbar-right">
           <el-tooltip
+            :disabled="mobile"
             v-if="selectedVideo"
             content="Сменить видео"
             placement="top"
@@ -711,6 +737,7 @@ onBeforeUnmount(() => {
           </el-tooltip>
 
           <el-tooltip
+            :disabled="mobile"
             content="Настройки"
             placement="top"
             :show-arrow="false"
@@ -732,16 +759,22 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <RoomSettings
-      v-if="settingsOpen && room"
-      :room="room"
-      :source="roomStore.state.source"
-      @close="settingsOpen = false"
-      :volume="videoVolume"
-      @volume-change="setVideoVolume"
-      @toggle-volume="toggleVideoVolume"
-      @volume-commit="rememberVideoVolume"
-    />
+    <RoomPanel
+      v-if="room"
+      v-model="settingsOpen"
+      :mobile="mobile"
+      title="Настройки комнаты"
+    >
+      <RoomSettings
+        :room="room"
+        :source="roomStore.state.source"
+        @close="settingsOpen = false"
+        :volume="videoVolume"
+        @volume-change="setVideoVolume"
+        @toggle-volume="toggleVideoVolume"
+        @volume-commit="rememberVideoVolume"
+      />
+    </RoomPanel>
   </section>
 </template>
 
