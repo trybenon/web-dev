@@ -21,6 +21,8 @@ export interface FixOffer {
   reason: "sound" | "container";
   /** Дорожки на выбор. Не пустой список. */
   tracks: FixTrack[];
+  /** Перемотка не заработает и после исправления: предупреждаем сразу. */
+  seekBroken?: boolean;
 }
 
 /** AC-3 и E-AC-3 читает расширение Mediabunny, FLAC — сам браузер. */
@@ -71,7 +73,7 @@ export function findFix(check: FileCheck, canPlay: CanPlay): FixOffer | null {
   const { browser, info, prediction, probe } = check;
   if (!info) return null;
   const offer = (reason: FixOffer["reason"], tracks: FixTrack[]) =>
-    tracks.length > 0 ? { reason, tracks } : null;
+    tracks.length > 0 ? { reason, tracks, seekBroken: check.seekBroken } : null;
 
   const tracks = fixTracks(browser, info, canPlay);
   if (containerIsBad(check, canPlay)) return offer("container", tracks);

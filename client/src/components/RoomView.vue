@@ -43,7 +43,11 @@ import {
   takeKeptFilm,
 } from "../media/film-return";
 import { checkFile } from "../media/check-file";
-import { fileCheckMessage } from "../media/file-check-message";
+import {
+  fileCheckMessage,
+  SEEK_BROKEN_TEXT,
+} from "../media/file-check-message";
+import { detectBrowser } from "../media/verdict";
 
 const props = defineProps<{ room: RoomView | null }>();
 const emit = defineEmits<{ leave: [] }>();
@@ -67,6 +71,20 @@ const audioFix = useAudioFix();
 const fixOffer = shallowRef<FixOffer | null>(null);
 /** На таком файле плеер встанет при перемотке, пока фильм не подготовлен. */
 const playerWillStall = ref(false);
+const isFirefox = detectBrowser(navigator.userAgent) === "firefox";
+/**
+ * Исходник не открываем: первая же перемотка комнаты подвесила бы плеер,
+ * и Firefox зря читал бы весь файл, мешая подготовке. Комната идёт без нас,
+ * а готовый фильм откроется сразу там, где она сейчас.
+ */
+const isFilmHeld = computed(
+  () =>
+    selectedVideo.value?.kind === "local" &&
+    !audioFix.url.value &&
+    // что с файлом, Firefox узнаёт не сразу, а перемотать могут уже сейчас
+    (fixOffer.value?.reason === "container" ||
+      (isFirefox && isAudioChecking.value)),
+);
 /** Склейка не вышла — остаётся копия, но только с согласия. */
 const fixMethod = ref<FixMethod>("link");
 
@@ -97,7 +115,19 @@ watch(selectedVideo, async (selection, _, onCleanup) => {
       const video = document.createElement("video");
       const canPlay = (type: string) => video.canPlayType(type) !== "";
       fixOffer.value = findFix(result, canPlay);
-      playerWillStall.value = containerIsBad(result, canPlay);
+      const { info, seekBroken } = result;
+      playerWillStall.value = seekBroken || containerIsBad(result, canPlay);
+      if (seekBroken && !fixOffer.value) {
+        audioCheckMessage.value = {
+          text: SEEK_BROKEN_TEXT,
+          canOfferAudioFix: false,
+        };
+      }
+      if (fixOffer.value?.reason === "container") {
+        // плеер файл не откроет, а комнате длительность нужна уже сейчас
+        localDurationMs.value = info?.durationMs ?? null;
+        metadataReady.value = true;
+      }
     }
   } catch {
     if (!cancelled) {
@@ -126,6 +156,7 @@ const sharedQuestionRev = ref<number | null>(null);
 
 const videoUrl = computed(() => {
   if (selectedVideo.value?.kind === "demo") return demoUrl;
+  if (isFilmHeld.value) return undefined;
   // исправленная копия заменяет только адрес: отпечаток и имя — от исходника,
   // поэтому для комнаты файл остаётся тем же
   return audioFix.url.value ?? selectedVideo.value?.url;
@@ -317,6 +348,7 @@ const synchronizationEnabled = computed(
     !!(
       localOffer.value &&
       source.value &&
+      !isFilmHeld.value &&
       !showSourcePrompt.value &&
       (comparison.value?.kind === "match" ||
         acceptedSourceRev.value === source.value.rev)
@@ -566,19 +598,19 @@ onBeforeUnmount(() => {
     <div class="room-view-main">
       <div
         class="room-view-screen"
-        :class="{ 'room-view-screen-empty': !videoUrl }"
+        :class="{ 'room-view-screen-empty': !videoUrl && !isFilmHeld }"
       >
         <p v-if="room && isReturningFilm && !videoUrl" role="status">
           Возвращаем фильм…
         </p>
         <RoomVideoSelection
-          v-else-if="room && !videoUrl"
+          v-else-if="room && !videoUrl && !isFilmHeld"
           @select-file="selectFile"
           @select-demo="selectDemo"
         />
 
         <RoomPlayer
-          v-show="room && !!videoUrl"
+          v-show="room && (!!videoUrl || isFilmHeld)"
           ref="player"
           :src="videoUrl"
           :is-demo="selectedVideo?.kind === 'demo'"
@@ -590,7 +622,7 @@ onBeforeUnmount(() => {
           <template #source-notices>
             <div
               v-if="
-                videoUrl &&
+                (videoUrl || isFilmHeld) &&
                 (sourceDescription ||
                   visibleSourceNotice ||
                   isAudioChecking ||
@@ -705,7 +737,7 @@ onBeforeUnmount(() => {
         </RoomPlayer>
 
         <div
-          v-if="room && !videoUrl && sourceDescription"
+          v-if="room && !videoUrl && !isFilmHeld && sourceDescription"
           class="room-view-source"
         >
           <p class="room-view-source-name">{{ sourceDescription }}</p>

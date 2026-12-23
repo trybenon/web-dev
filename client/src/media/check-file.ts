@@ -1,3 +1,4 @@
+import { losesCra } from "./hevc-cra";
 import { readFileInfo } from "./read-file-info";
 import { probePlayback, type PlaybackProbe } from "./probe-playback";
 import {
@@ -13,6 +14,8 @@ export interface FileCheck {
   info: FileInfo | null;
   prediction: Verdict;
   probe: PlaybackProbe;
+  /** Этот браузер зависнет на перемотке и после подготовки. */
+  seekBroken?: boolean;
 }
 
 export async function checkFile(file: File): Promise<FileCheck> {
@@ -31,5 +34,6 @@ export async function checkFile(file: File): Promise<FileCheck> {
     (type) => video.canPlayType(type) !== "",
   );
 
-  return { browser, info, prediction, probe };
+  const seekBroken = info.cra && losesCra(navigator.userAgent);
+  return { browser, info, prediction, probe, seekBroken };
 }

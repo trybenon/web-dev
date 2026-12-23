@@ -27,6 +27,10 @@ export interface FileInfo {
   mime: string;
   videoCodecString: string | null;
   audio: AudioTrackInfo[];
+  /** Из оглавления файла: пригодится, пока сам фильм не открываем. */
+  durationMs?: number | null;
+  /** Опорные кадры HEVC — CRA (hevc-cra.ts). */
+  cra?: boolean;
 }
 
 export type CanPlay = (type: string) => boolean;

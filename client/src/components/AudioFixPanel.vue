@@ -5,6 +5,7 @@
  * Сам ничего не запускает: только emit, работой управляет RoomView.
  */
 import { computed, ref, useId } from "vue";
+import { SEEK_BROKEN_TEXT } from "../media/file-check-message";
 import type { FixOffer } from "../media/fix-offer";
 import type { AudioTrackInfo } from "../media/verdict";
 import type { AudioFixState } from "../media/useAudioFix";
@@ -51,6 +52,7 @@ function trackLabel(track: AudioTrackInfo): string {
 }
 
 const problem = computed(() => {
+  if (props.offer.seekBroken) return SEEK_BROKEN_TEXT;
   if (props.offer.reason === "container") {
     return "Этот браузер плохо понимает файлы MKV: фильм не откроется или встанет при перемотке.";
   }
@@ -62,6 +64,7 @@ const problem = computed(() => {
 
 const price = computed(() => {
   if (props.copyBytes === null) {
+    if (props.offer.seekBroken) return "";
     return props.offer.reason === "container"
       ? "Подготовить фильм можно прямо в браузере, он никуда не отправится."
       : "Исправить можно прямо в браузере, файл никуда не отправится.";
@@ -77,6 +80,7 @@ const price = computed(() => {
 const startLabel = computed(() => {
   if (props.state.status === "failed") return "Повторить";
   if (props.copyBytes !== null) return "Сделать копию";
+  if (props.offer.seekBroken) return "Всё равно подготовить";
   return props.offer.reason === "container"
     ? "Подготовить фильм"
     : "Исправить звук";
@@ -97,7 +101,7 @@ function start(): void {
       <p role="status">
         {{
           offer.reason === "container"
-            ? "Готовим фильм"
+            ? "Готовим фильм. Он откроется сам там, где сейчас комната"
             : "Готовим звук. Фильм можно смотреть и сейчас"
         }}
       </p>

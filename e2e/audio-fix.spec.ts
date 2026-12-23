@@ -210,6 +210,51 @@ test.describe("Safari", () => {
   });
 });
 
+test("комнату перемотали, пока фильм готовился: открываем сразу там", async ({
+  browser,
+}) => {
+  const a = await openPage(browser, "/");
+  await createRoom(a, "Первый");
+  await a.locator('input[type="file"]').first().setInputFiles(FILM_OPUS);
+  await a.getByRole("button", { name: "Скопировать ссылку" }).click();
+  const invite = await a.evaluate(() => navigator.clipboard.readText());
+
+  // второй — «Safari»: MKV он не открывает
+  const b = await (await browser.newContext({ userAgent: SAFARI })).newPage();
+  await b.addInitScript(() => {
+    const original = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (source) =>
+      original(source instanceof File ? new Blob(["не видео"]) : source);
+  });
+  await b.goto(invite);
+  await b.getByRole("textbox", { name: "Имя", exact: true }).fill("Второй");
+  await b.getByRole("button", { name: "Присоединиться" }).click();
+  await b.locator('input[type="file"]').first().setInputFiles(FILM_OPUS);
+  const prepare = b.getByRole("button", { name: "Подготовить фильм" });
+  await expect(prepare).toBeVisible();
+
+  // комната едет и перематывается без него, исходник он не трогает
+  await a.locator(".room-player").hover();
+  await a.getByRole("button", { name: "Играть", exact: true }).click();
+  await a.locator(".room-view-seek").evaluate((slider: HTMLInputElement) => {
+    slider.value = "4";
+    slider.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await expect
+    .poll(async () => (await sample(a)).positionMs)
+    .toBeGreaterThan(4_000);
+  await expect(video(b)).not.toHaveAttribute("src");
+
+  await prepare.click();
+  await expect(b.getByText("Фильм готов")).toBeVisible({
+    timeout: FIX_TIMEOUT_MS,
+  });
+  await expect
+    .poll(async () => Math.abs(await gapMs(a, b)), { timeout: 10_000 })
+    .toBeLessThan(500);
+  await expect.poll(async () => (await sample(b)).paused).toBe(false);
+});
+
 test("склейка не вышла: копию делаем с согласия и удаляем при выходе", async ({
   page,
 }) => {
