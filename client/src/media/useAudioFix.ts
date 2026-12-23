@@ -1,7 +1,7 @@
 /**
- * Исправление звука для выбранного фильма: состояние для интерфейса и адрес
- * готовой копии. Копия относится к одному выбору: фильм сменили или вышли
- * из комнаты — reset() останавливает работу и удаляет файл.
+ * Исправление выбранного фильма: состояние для интерфейса и адрес готового
+ * видео. Относится к одному выбору: фильм сменили или вышли из комнаты —
+ * reset() останавливает работу и убирает за собой.
  */
 import { nextTick, onScopeDispose, readonly, shallowRef } from "vue";
 import {
@@ -24,16 +24,16 @@ export function useAudioFix() {
   const state = shallowRef<AudioFixState>({ status: "idle" });
   const url = shallowRef<string | null>(null);
   let running: AbortController | null = null;
-  let copy: FixedAudio | null = null;
+  let ready: FixedAudio | null = null;
 
   void removeAbandonedCopies();
 
   async function start(
     source: File,
-    trackNumber: number,
+    track: { number: number; keepAudio: boolean },
     method: FixMethod,
   ): Promise<void> {
-    if (running || copy) return;
+    if (running || ready) return;
     const controller = new AbortController();
     running = controller;
     state.value = { status: "running", progress: 0 };
@@ -41,7 +41,8 @@ export function useAudioFix() {
     try {
       const fixed = await fixAudio(source, {
         method,
-        trackNumber,
+        trackNumber: track.number,
+        keepAudio: track.keepAudio,
         signal: controller.signal,
         onProgress(progress) {
           if (running === controller) {
@@ -49,13 +50,13 @@ export function useAudioFix() {
           }
         },
       });
-      // отменили, пока ответ был в пути: копия уже никому не нужна
+      // отменили, пока ответ был в пути: фильм уже никому не нужен
       if (running !== controller) {
         await fixed.remove();
         return;
       }
-      copy = fixed;
-      url.value = URL.createObjectURL(fixed.file);
+      ready = fixed;
+      url.value = fixed.url;
       state.value = { status: "done" };
     } catch (error) {
       if (running !== controller) return;
@@ -81,16 +82,11 @@ export function useAudioFix() {
   function reset(): void {
     cancel();
     state.value = { status: "idle" };
-    const old = copy;
-    const oldUrl = url.value;
-    copy = null;
+    const old = ready;
+    ready = null;
     url.value = null;
-    if (!old || !oldUrl) return;
-    // сначала плеер уходит со старого адреса, потом удаляем файл
-    void nextTick(async () => {
-      URL.revokeObjectURL(oldUrl);
-      await old.remove();
-    });
+    // сначала плеер уходит со старого адреса, потом убираем то, что за ним
+    if (old) void nextTick(() => old.remove());
   }
 
   onScopeDispose(reset);

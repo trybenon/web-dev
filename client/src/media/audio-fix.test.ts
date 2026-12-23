@@ -1,23 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  fixableTracks,
-  firstFixMethod,
   fixAudio,
   type AudioFixErrorCode,
   type AudioFixEvent,
   type AudioFixRequest,
   type FixMethod,
 } from "./audio-fix";
+import type { Piece } from "./film-parts";
+import { openFilm, startFilmWorker } from "./film-url";
 import { reserveCopy } from "./fixed-copies";
 import { probePlayback } from "./probe-playback";
-import type { AudioTrackInfo, FileInfo } from "./verdict";
 
 vi.mock("./fixed-copies", () => ({ reserveCopy: vi.fn() }));
+vi.mock("./film-url", () => ({ openFilm: vi.fn(), startFilmWorker: vi.fn() }));
 vi.mock("./probe-playback", () => ({ probePlayback: vi.fn() }));
 
 const remove = vi.fn(async () => {});
 const fixedFile = new File(["исправлено"], "copy.mp4");
 const source = new File(["фильм"], "film.mkv");
+
+const closeFilm = vi.fn();
+/** Что сейчас открыто через URL.createObjectURL. */
+const opened = new Map<string, Blob>();
+
+const CHROME = "Mozilla/5.0 (X11; Linux x86_64) Chrome/155.0.0.0 Safari/537.36";
+const FIREFOX = "Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Firefox/150.0";
+const SAFARI = "Mozilla/5.0 (Macintosh) Version/18.6 Safari/605.1.15";
+const use = (userAgent: string) => vi.stubGlobal("navigator", { userAgent });
 
 class FakeWorker {
   /** Все воркеры теста по порядку: на каждое задание создаётся свой. */
@@ -42,11 +51,23 @@ class FakeWorker {
 }
 
 const part = (text: string) => new TextEncoder().encode(text);
-const linked = (tail: string[] = []): AudioFixEvent => ({
-  type: "linked",
-  head: [part("оглавление|"), part("звук|")],
-  tail: tail.map(part),
-});
+const size = (text: string) => part(text).length;
+/** Ответ воркера. Фильм в нём целиком или, у маленького пробника, пустой. */
+function linked(tail = "", film = source.size): AudioFixEvent {
+  const pieces: Piece[] = [
+    ["head", 0, size("оглавление|")],
+    ["audio", 0, size("звук|")],
+    ["film", 0, film],
+    ["tail", 0, size(tail)],
+  ];
+  return {
+    type: "linked",
+    head: part("оглавление|"),
+    audio: part("звук|"),
+    tail: part(tail),
+    pieces,
+  };
+}
 const failure = (code: AudioFixErrorCode): AudioFixEvent => ({
   type: "error",
   code,
@@ -64,10 +85,28 @@ beforeEach(() => {
       remove,
     });
   vi.mocked(probePlayback).mockReset().mockResolvedValue("audio-detected");
+  vi.mocked(startFilmWorker).mockReset().mockResolvedValue();
+  vi.mocked(openFilm)
+    .mockReset()
+    .mockReturnValue({ url: "/film/1.mp4", close: closeFilm });
+  closeFilm.mockClear();
+  opened.clear();
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    const url = `blob:${opened.size}`;
+    opened.set(url, blob as Blob);
+    return url;
+  });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => {
+    opened.delete(url);
+  });
   vi.stubGlobal("Worker", FakeWorker);
+  use(CHROME);
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 function begin(method: FixMethod) {
   const controller = new AbortController();
@@ -75,6 +114,7 @@ function begin(method: FixMethod) {
   const result = fixAudio(source, {
     method,
     trackNumber: 2,
+    keepAudio: false,
     signal: controller.signal,
     onProgress,
   });
@@ -89,34 +129,24 @@ async function task(number: number): Promise<FakeWorker> {
   return FakeWorker.all[number]!;
 }
 
-it.each<[string, string, FixMethod]>([
-  ["Chrome", "Mozilla/5.0 (X11; Linux x86_64) Chrome/155.0.0.0", "link"],
-  [
-    "Firefox",
-    "Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Firefox/150.0",
-    "copy",
-  ],
-])("%s: с чего начинаем исправление", (_, userAgent, method) => {
-  vi.stubGlobal("navigator", { userAgent });
-  expect(firstFixMethod()).toBe(method);
-});
-
 describe("fixAudio: склейка", () => {
   it("сначала пробник, потом весь фильм; на диск не пишем", async () => {
     const { result, onProgress } = begin("link");
     const sample = await task(0);
-    expect(sample.request).toEqual({
+    const request = {
       mode: "link",
       source,
       trackNumber: 2,
-      sampleSeconds: 3,
-    });
+      keepAudio: false,
+      sequential: false,
+    };
+    expect(sample.request).toEqual({ ...request, sampleSeconds: 3 });
     sample.say({ type: "progress", value: 0.9 });
     expect(onProgress).not.toHaveBeenCalled();
-    sample.say(linked(["кадры"]));
+    sample.say(linked("кадры"));
 
     const film = await task(1);
-    expect(film.request).toEqual({ mode: "link", source, trackNumber: 2 });
+    expect(film.request).toEqual(request);
     film.say({ type: "progress", value: 0.4 });
     expect(onProgress).toHaveBeenCalledWith(0.4);
     film.say(linked());
@@ -124,10 +154,12 @@ describe("fixAudio: склейка", () => {
     const sampleFile = vi.mocked(probePlayback).mock.lastCall![0];
     expect(await sampleFile.text()).toBe("оглавление|звук|фильмкадры");
     const fixed = await result;
-    expect(await fixed.file.text()).toBe("оглавление|звук|фильм");
+    expect(await opened.get(fixed.url)!.text()).toBe("оглавление|звук|фильм");
     expect(FakeWorker.all.every((worker) => worker.terminated)).toBe(true);
     expect(reserveCopy).not.toHaveBeenCalled();
+    expect(startFilmWorker).not.toHaveBeenCalled();
     await fixed.remove();
+    expect(opened.size).toBe(0);
   });
 
   it("браузер пробник не сыграл — просим копию, но сами её не делаем", async () => {
@@ -179,6 +211,45 @@ describe("fixAudio: склейка", () => {
   });
 });
 
+describe.each([
+  ["Firefox", FIREFOX],
+  ["Safari", SAFARI],
+])("fixAudio: склейка через Service Worker, %s", (_, userAgent) => {
+  beforeEach(() => use(userAgent));
+
+  it("пробник без фильма, а сам фильм — по адресу воркера", async () => {
+    const { result } = begin("link");
+    const sample = await task(0);
+    expect(sample.request).toMatchObject({ sequential: true });
+    sample.say(linked("кадры", 0));
+    (await task(1)).say(linked());
+
+    const sampleFile = vi.mocked(probePlayback).mock.lastCall![0];
+    expect(await sampleFile.text()).toBe("оглавление|звук|кадры");
+    const fixed = await result;
+    expect(fixed.url).toBe("/film/1.mp4");
+    expect(vi.mocked(openFilm).mock.lastCall![0].blobs.film).toBe(source);
+    expect(closeFilm).not.toHaveBeenCalled();
+    await fixed.remove();
+    expect(closeFilm).toHaveBeenCalledOnce();
+  });
+
+  it("воркер не запустился — сразу просим копию", async () => {
+    vi.spyOn(console, "warn").mockReturnValue();
+    vi.mocked(startFilmWorker).mockRejectedValue(new Error("приватное окно"));
+    const { result } = begin("link");
+    await expect(result).rejects.toMatchObject({ code: "needs-copy" });
+    expect(FakeWorker.all).toHaveLength(0);
+  });
+
+  it("отменили, пока воркер запускался, — ничего не делаем", async () => {
+    const { result, controller } = begin("link");
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(FakeWorker.all).toHaveLength(0);
+  });
+});
+
 describe("fixAudio: копия", () => {
   async function beginCopy() {
     return { ...begin("copy"), worker: await task(0) };
@@ -198,10 +269,11 @@ describe("fixAudio: копия", () => {
     worker.say({ type: "done" });
 
     const fixed = await result;
-    expect(fixed.file).toBe(fixedFile);
+    expect(opened.get(fixed.url)).toBe(fixedFile);
     expect(worker.terminated).toBe(true);
     expect(remove).not.toHaveBeenCalled();
     await fixed.remove();
+    expect(opened.size).toBe(0);
     expect(remove).toHaveBeenCalledOnce();
   });
 
@@ -235,59 +307,5 @@ describe("fixAudio: копия", () => {
     const { result } = begin("copy");
     await expect(result).rejects.toMatchObject({ code: "no-storage" });
     expect(FakeWorker.all).toHaveLength(0);
-  });
-});
-
-describe("fixableTracks", () => {
-  const track = (
-    number: number,
-    codec: string | null,
-    language = "rus",
-  ): AudioTrackInfo => ({
-    number,
-    codec,
-    codecString: codec,
-    language,
-    channels: 6,
-    isDefault: number === 1,
-    name: null,
-  });
-  const info = (...audio: AudioTrackInfo[]): FileInfo => ({
-    container: "mkv",
-    mime: "video/x-matroska",
-    videoCodecString: "avc1.640028",
-    audio,
-  });
-  const silent = { status: "silent", reason: "unsupported-audio" } as const;
-  const numbers = (tracks: AudioTrackInfo[]) => tracks.map((t) => t.number);
-
-  it("звука не будет — предлагаем всё, что умеем раскодировать", () => {
-    const film = info(track(1, "dts"), track(2, "ac3"), track(3, "eac3"));
-    expect(
-      numbers(fixableTracks(film, silent, "browser-does-not-report")),
-    ).toEqual([2, 3]);
-  });
-
-  it("проверка нашла звук — верим ей, а не прогнозу", () => {
-    expect(
-      fixableTracks(info(track(1, "ac3")), silent, "audio-detected"),
-    ).toEqual([]);
-  });
-
-  it("играет оригинал — предлагаем дубляж на другом языке", () => {
-    const original = track(2, "aac", "eng");
-    const film = info(track(1, "ac3"), original, track(3, "ac3", "eng"));
-    const plays = { status: "plays", track: original } as const;
-    expect(numbers(fixableTracks(film, plays, "audio-detected"))).toEqual([1]);
-  });
-
-  it("файл не прочитан или видео не поддерживается — не предлагаем", () => {
-    const film = info(track(1, "ac3"));
-    expect(fixableTracks(null, silent, "inconclusive")).toEqual([]);
-    expect(fixableTracks(film, silent, "playback-failed")).toEqual([]);
-    expect(fixableTracks(film, silent, "no-picture")).toEqual([]);
-    expect(
-      fixableTracks(film, { status: "unsupported" }, "inconclusive"),
-    ).toEqual([]);
   });
 });

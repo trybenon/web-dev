@@ -31,9 +31,9 @@ import exitIconRed from "../assets/room/exitIconRed.svg";
 import changeVideoIcon from "../assets/room/changeFileIcon.svg";
 
 import AudioFixPanel from "./AudioFixPanel.vue";
-import { firstFixMethod, fixableTracks } from "../media/audio-fix";
+import type { FixMethod } from "../media/audio-fix";
+import { findFix, type FixOffer } from "../media/fix-offer";
 import { useAudioFix } from "../media/useAudioFix";
-import type { AudioTrackInfo } from "../media/verdict";
 import { checkFile } from "../media/check-file";
 import { fileCheckMessage } from "../media/file-check-message";
 
@@ -55,16 +55,16 @@ const selectedVideo = ref<SelectedVideo | null>(null);
 const audioCheckMessage = ref<ReturnType<typeof fileCheckMessage> | null>(null);
 const isAudioChecking = ref(false);
 const audioFix = useAudioFix();
-/** Дорожки, которые предлагаем исправить; «Оставить как есть» очищает список. */
-const tracksToFix = shallowRef<AudioTrackInfo[]>([]);
+/** Что предлагаем исправить; «Оставить как есть» убирает предложение. */
+const fixOffer = shallowRef<FixOffer | null>(null);
 /** Склейка не вышла — остаётся копия, но только с согласия. */
-const fixMethod = ref(firstFixMethod());
+const fixMethod = ref<FixMethod>("link");
 
 watch(selectedVideo, async (selection, _, onCleanup) => {
   audioCheckMessage.value = null;
   isAudioChecking.value = false;
-  tracksToFix.value = [];
-  fixMethod.value = firstFixMethod();
+  fixOffer.value = null;
+  fixMethod.value = "link";
 
   if (selection?.kind !== "local") return;
 
@@ -82,10 +82,10 @@ watch(selectedVideo, async (selection, _, onCleanup) => {
         result.prediction,
         result.probe,
       );
-      tracksToFix.value = fixableTracks(
-        result.info,
-        result.prediction,
-        result.probe,
+      const video = document.createElement("video");
+      fixOffer.value = findFix(
+        result,
+        (type) => video.canPlayType(type) !== "",
       );
     }
   } catch {
@@ -125,15 +125,20 @@ watch(
   (status) => {
     if (status === "needs-copy") fixMethod.value = "copy";
     if (status !== "done") return;
-    tracksToFix.value = [];
+    ElMessage.success(
+      fixOffer.value?.reason === "container" ? "Фильм готов" : "Звук исправлен",
+    );
+    fixOffer.value = null;
     audioCheckMessage.value = null;
-    ElMessage.success("Звук исправлен");
   },
 );
 
 function startAudioFix(trackNumber: number): void {
-  if (selectedVideo.value?.kind !== "local") return;
-  void audioFix.start(selectedVideo.value.file, trackNumber, fixMethod.value);
+  const track = fixOffer.value?.tracks.find(
+    ({ number }) => number === trackNumber,
+  );
+  if (selectedVideo.value?.kind !== "local" || !track) return;
+  void audioFix.start(selectedVideo.value.file, track, fixMethod.value);
 }
 
 function setSelectedVideo(next: SelectedVideo | null): void {
@@ -213,8 +218,9 @@ watch(
 function handleDurationChange(src: string, durationMs: number | null): void {
   if (!videoUrl.value || src !== new URL(videoUrl.value, document.baseURI).href)
     return;
-  // длительность копии отличается на миллисекунды: оставляем от исходника
-  if (audioFix.url.value && metadataReady.value) return;
+  // длительность исправленного фильма отличается на миллисекунды: оставляем
+  // от исходника. Своей нет, только если браузер исходник не открыл
+  if (audioFix.url.value && localDurationMs.value !== null) return;
   localDurationMs.value = durationMs;
   metadataReady.value = true;
 }
@@ -530,7 +536,7 @@ onBeforeUnmount(() => {
                   visibleSourceNotice ||
                   isAudioChecking ||
                   audioCheckMessage ||
-                  tracksToFix.length)
+                  fixOffer)
               "
               class="room-view-source"
             >
@@ -572,17 +578,15 @@ onBeforeUnmount(() => {
               </p>
               <p v-if="isAudioChecking" role="status">Проверяем звук…</p>
               <AudioFixPanel
-                v-else-if="
-                  tracksToFix.length && selectedVideo?.kind === 'local'
-                "
-                :tracks="tracksToFix"
+                v-else-if="fixOffer && selectedVideo?.kind === 'local'"
+                :offer="fixOffer"
                 :state="audioFix.state.value"
                 :copy-bytes="
                   fixMethod === 'copy' ? selectedVideo.file.size : null
                 "
                 @start="startAudioFix"
                 @cancel="audioFix.cancel()"
-                @dismiss="tracksToFix = []"
+                @dismiss="fixOffer = null"
               />
               <p v-else-if="audioCheckMessage" role="status">
                 {{ audioCheckMessage.text }}

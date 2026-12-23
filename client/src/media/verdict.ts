@@ -1,4 +1,15 @@
 export type Browser = "chrome" | "edge" | "firefox" | "safari" | "other";
+
+export function detectBrowser(userAgent: string): Browser {
+  const ua = userAgent.toLowerCase();
+
+  if (ua.includes("edg/")) return "edge";
+  if (ua.includes("firefox/")) return "firefox";
+  if (ua.includes("chrome/") || ua.includes("chromium/")) return "chrome";
+  if (ua.includes("safari/")) return "safari";
+  return "other";
+}
+
 export type Container = "mkv" | "mp4" | "webm" | "other";
 
 export interface AudioTrackInfo {

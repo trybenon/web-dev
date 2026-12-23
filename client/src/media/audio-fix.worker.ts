@@ -174,7 +174,8 @@ scope.onmessage = async ({ data: request }) => {
       scope.postMessage({ type: "progress", value }),
     );
     // передаём буферы, а не копируем: звука на фильм больше ста мегабайт
-    const buffers = [...parts.head, ...parts.tail].map((part) => part.buffer);
+    const { head, audio, tail } = parts;
+    const buffers = [head.buffer, audio.buffer, tail.buffer];
     scope.postMessage({ type: "linked", ...parts }, buffers);
   } catch (error) {
     console.warn("Склейка не получилась", error);

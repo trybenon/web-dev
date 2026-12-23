@@ -1,15 +1,16 @@
 <script setup lang="ts">
 /**
- * «Исправить звук» поверх плеера: предложение, прогресс с отменой, ошибка.
+ * «Исправить звук» или «Подготовить фильм» поверх плеера: предложение,
+ * прогресс с отменой, ошибка.
  * Сам ничего не запускает: только emit, работой управляет RoomView.
  */
 import { computed, ref, useId } from "vue";
+import type { FixOffer } from "../media/fix-offer";
 import type { AudioTrackInfo } from "../media/verdict";
 import type { AudioFixState } from "../media/useAudioFix";
 
 const props = defineProps<{
-  /** Дорожки, которые можно исправить. Не пустой список. */
-  tracks: AudioTrackInfo[];
+  offer: FixOffer;
   state: AudioFixState;
   /** Сколько места займёт копия фильма; null — чиним без копии. */
   copyBytes: number | null;
@@ -21,12 +22,14 @@ const emit = defineEmits<{
 }>();
 
 const selectId = useId();
-const chosen = ref(props.tracks[0]?.number);
+const tracks = computed(() => props.offer.tracks);
+const chosen = ref(props.offer.tracks[0]?.number);
 
 const languages = new Intl.DisplayNames("ru", { type: "language" });
 const CODEC_NAMES: Record<string, string> = {
   ac3: "Dolby Digital",
   eac3: "Dolby Digital Plus",
+  aac: "AAC",
   flac: "FLAC",
 };
 
@@ -48,7 +51,10 @@ function trackLabel(track: AudioTrackInfo): string {
 }
 
 const problem = computed(() => {
-  const [first, ...rest] = props.tracks;
+  if (props.offer.reason === "container") {
+    return "Этот браузер плохо понимает файлы MKV: фильм не откроется или встанет при перемотке.";
+  }
+  const [first, ...rest] = tracks.value;
   return first && rest.length === 0
     ? `Дорожку «${trackLabel(first)}» этот браузер не играет.`
     : "Эти звуковые дорожки этот браузер не играет.";
@@ -56,7 +62,9 @@ const problem = computed(() => {
 
 const price = computed(() => {
   if (props.copyBytes === null) {
-    return "Исправить можно прямо в браузере, файл никуда не отправится.";
+    return props.offer.reason === "container"
+      ? "Подготовить фильм можно прямо в браузере, он никуда не отправится."
+      : "Исправить можно прямо в браузере, файл никуда не отправится.";
   }
   const gigabytes = props.copyBytes / 1e9;
   const size =
@@ -68,7 +76,10 @@ const price = computed(() => {
 
 const startLabel = computed(() => {
   if (props.state.status === "failed") return "Повторить";
-  return props.copyBytes === null ? "Исправить звук" : "Сделать копию";
+  if (props.copyBytes !== null) return "Сделать копию";
+  return props.offer.reason === "container"
+    ? "Подготовить фильм"
+    : "Исправить звук";
 });
 
 const percent = computed(() =>
@@ -81,9 +92,15 @@ function start(): void {
 </script>
 
 <template>
-  <section class="audio-fix" aria-label="Исправление звука">
+  <section class="audio-fix" aria-label="Исправление фильма">
     <template v-if="state.status === 'running'">
-      <p role="status">Готовим звук. Фильм можно смотреть и сейчас</p>
+      <p role="status">
+        {{
+          offer.reason === "container"
+            ? "Готовим фильм"
+            : "Готовим звук. Фильм можно смотреть и сейчас"
+        }}
+      </p>
       <div class="audio-fix-row">
         <progress :value="percent" max="100" aria-label="Готово" />
         <span class="audio-fix-percent">{{ percent }} %</span>

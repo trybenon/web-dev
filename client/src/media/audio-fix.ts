@@ -4,15 +4,24 @@
  *
  * - link, склейка: на диск не пишем ничего, видео остаётся в исходном файле.
  *   Сначала проверяем на пробнике из трёх секунд, что браузер её играет.
+ *   Chrome и Edge получают её как Blob, остальные — через Service Worker:
+ *   перематывать Blob из кусков они не умеют;
  * - copy: копия фильма в хранилище браузера, размером с сам фильм.
  *
  * Сами с одного способа на другой не переходим: копия занимает гигабайты,
  * и решает о ней человек. Склейка не вышла — ошибка needs-copy.
  */
 import { reserveCopy, type FixedCopy } from "./fixed-copies";
-import type { LinkedParts, LinkRequest } from "./link-audio";
+import {
+  joinFilm,
+  linkedFilm,
+  type LinkedFilm,
+  type LinkedParts,
+} from "./film-parts";
+import { openFilm, startFilmWorker } from "./film-url";
+import type { LinkRequest } from "./link-audio";
 import { probePlayback, type PlaybackProbe } from "./probe-playback";
-import type { AudioTrackInfo, FileInfo, Verdict } from "./verdict";
+import { detectBrowser } from "./verdict";
 
 export type FixMethod = "link" | "copy";
 
@@ -48,10 +57,10 @@ const ERROR_TEXT: Record<AudioFixErrorCode, string> = {
     "Не хватило места для копии фильма. Освободите место на диске и разрешите сайту хранить данные. В приватном окне места всегда мало — откройте комнату в обычном.",
   "no-storage":
     "Браузер не дал сохранить копию фильма. В приватном окне это бывает — откройте комнату в обычном.",
-  unsupported: "Звук этого файла браузер исправить не может.",
+  unsupported: "Этот файл браузер исправить не может.",
   "read-failed":
     "Не удалось прочитать файл. Если его переместили или отключили диск, выберите видео заново.",
-  failed: "Не удалось исправить звук. Попробуйте ещё раз.",
+  failed: "Исправить не получилось. Попробуйте ещё раз.",
 };
 
 export class AudioFixError extends Error {
@@ -64,48 +73,11 @@ export class AudioFixError extends Error {
   }
 }
 
-/** AC-3 и E-AC-3 читает расширение Mediabunny, FLAC — сам браузер. */
-const FIXABLE_CODECS: ReadonlySet<string | null> = new Set([
-  "ac3",
-  "eac3",
-  "flac",
-]);
-
-/** Какие дорожки предложить исправить. Пусто — предлагать нечего. */
-export function fixableTracks(
-  info: FileInfo | null,
-  prediction: Verdict,
-  probe: PlaybackProbe,
-): AudioTrackInfo[] {
-  if (!info) return [];
-  // само видео не идёт: новый звук его не починит
-  if (probe === "playback-failed" || probe === "no-picture") return [];
-  const fixable = info.audio.filter((track) => FIXABLE_CODECS.has(track.codec));
-
-  if (prediction.status === "silent") {
-    // проверка на деле главнее прогноза: звук есть — чинить нечего
-    return probe === "audio-detected" ? [] : fixable;
-  }
-  if (prediction.status === "plays") {
-    // дубляж в AC-3 рядом с оригиналом в AAC: браузер молча сыграет оригинал
-    const playing = prediction.track.language;
-    return fixable.filter((track) => track.language !== playing);
-  }
-  return [];
-}
-
-/**
- * С чего начинать. Firefox читает склейку только подряд: большой фильм в ней
- * не перематывается, а сама проба съедает гигабайты памяти. Поэтому там сразу
- * предлагаем копию.
- */
-export function firstFixMethod(): FixMethod {
-  return navigator.userAgent.includes("Firefox") ? "copy" : "link";
-}
-
 export interface AudioFixOptions {
   method: FixMethod;
   trackNumber: number;
+  /** Звук браузер играет сам: перекодировать не нужно. */
+  keepAudio: boolean;
   signal: AbortSignal;
   /** Доля готового, от 0 до 1. */
   onProgress(value: number): void;
@@ -138,8 +110,21 @@ function runWorker(
 }
 
 export interface FixedAudio {
-  file: Blob;
+  /** Адрес для <video>. */
+  url: string;
+  /** Плеер ушёл с этого адреса: убрать всё, что за ним стоит. */
   remove(): Promise<void>;
+}
+
+function openBlob(blob: Blob, remove = async () => {}): FixedAudio {
+  const url = URL.createObjectURL(blob);
+  return {
+    url,
+    async remove() {
+      URL.revokeObjectURL(url);
+      await remove();
+    },
+  };
 }
 
 const SAMPLE_SECONDS = 3;
@@ -153,40 +138,57 @@ const SAMPLE_PLAYED: ReadonlySet<PlaybackProbe> = new Set([
 async function link(
   source: File,
   options: AudioFixOptions,
-  sampleSeconds?: number,
-): Promise<Blob> {
-  const { trackNumber } = options;
+  request: Pick<LinkRequest, "sequential" | "sampleSeconds">,
+): Promise<LinkedFilm> {
+  const { trackNumber, keepAudio } = options;
   const parts = await runWorker(
-    { mode: "link", source, trackNumber, sampleSeconds },
+    { mode: "link", source, trackNumber, keepAudio, ...request },
     options,
   );
   if (!parts) throw new AudioFixError("failed");
   // исходный файл здесь — ссылка, браузер его не копирует
-  return new Blob([...parts.head, source, ...parts.tail], {
-    type: "video/mp4",
-  });
+  return linkedFilm(parts, source);
+}
+
+/** Chrome и Edge перематывают Blob из кусков, остальные нет. */
+function seeksInBlob(): boolean {
+  const browser = detectBrowser(navigator.userAgent);
+  return browser === "chrome" || browser === "edge";
 }
 
 /** Склейка. Не вышла, а копия может помочь — ошибка needs-copy. */
-async function linkedFile(
+async function linkedVideo(
   source: File,
   options: AudioFixOptions,
 ): Promise<FixedAudio> {
+  const sequential = !seeksInBlob();
+  if (sequential) {
+    try {
+      await startFilmWorker();
+    } catch (error) {
+      console.warn("Склейка без Service Worker не играет:", error);
+      throw new AudioFixError("needs-copy");
+    }
+    options.signal.throwIfAborted();
+  }
   let sampled = false;
   try {
     const silent = { ...options, onProgress: () => undefined };
-    const sample = await link(source, silent, SAMPLE_SECONDS);
-    const probe = await probePlayback(sample);
+    const sample = await link(source, silent, {
+      sequential,
+      sampleSeconds: SAMPLE_SECONDS,
+    });
+    const probe = await probePlayback(joinFilm(sample));
     options.signal.throwIfAborted();
     if (!SAMPLE_PLAYED.has(probe)) {
       console.warn("Браузер не сыграл склейку:", probe);
       throw new AudioFixError("needs-copy");
     }
     sampled = true;
-    return {
-      file: await link(source, options),
-      remove: async () => undefined,
-    };
+    const film = await link(source, options, { sequential });
+    if (!sequential) return openBlob(joinFilm(film));
+    const { url, close } = openFilm(film);
+    return { url, remove: async () => close() };
   } catch (error) {
     if (!(error instanceof AudioFixError)) throw error;
     // файл не читается — копия тоже не поможет. А если звук сломался уже
@@ -198,7 +200,7 @@ async function linkedFile(
 }
 
 /** Копия фильма. При отмене и любой ошибке недописанный файл удаляется. */
-async function copiedFile(
+async function copiedVideo(
   source: File,
   options: AudioFixOptions,
 ): Promise<FixedAudio> {
@@ -219,19 +221,19 @@ async function copiedFile(
     );
     const file = await copy.file();
     options.signal.throwIfAborted();
-    return { file, remove: () => copy.remove() };
+    return openBlob(file, () => copy.remove());
   } catch (error) {
     await copy.remove();
     throw error;
   }
 }
 
-/** Файл с исправленным звуком. Отмена бросает signal.reason. */
+/** Фильм с исправленным звуком. Отмена бросает signal.reason. */
 export function fixAudio(
   source: File,
   options: AudioFixOptions,
 ): Promise<FixedAudio> {
   return options.method === "link"
-    ? linkedFile(source, options)
-    : copiedFile(source, options);
+    ? linkedVideo(source, options)
+    : copiedVideo(source, options);
 }

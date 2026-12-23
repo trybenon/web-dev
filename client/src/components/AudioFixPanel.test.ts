@@ -3,14 +3,14 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import type { AudioFixState } from "../media/useAudioFix";
-import type { AudioTrackInfo } from "../media/verdict";
+import type { FixOffer, FixTrack } from "../media/fix-offer";
 import AudioFixPanel from "./AudioFixPanel.vue";
 
 const track = (
   number: number,
   language: string,
   name: string | null = null,
-): AudioTrackInfo => ({
+): FixTrack => ({
   number,
   codec: "ac3",
   codecString: "ac-3",
@@ -18,14 +18,17 @@ const track = (
   channels: 6,
   isDefault: number === 1,
   name,
+  keepAudio: false,
 });
 
 function render(
   state: AudioFixState = { status: "idle" },
   tracks = [track(2, "rus", "Дубляж")],
   copyBytes: number | null = null,
+  reason: FixOffer["reason"] = "sound",
 ) {
-  return mount(AudioFixPanel, { props: { state, tracks, copyBytes } });
+  const offer = { reason, tracks };
+  return mount(AudioFixPanel, { props: { state, offer, copyBytes } });
 }
 
 describe("AudioFixPanel", () => {
@@ -55,6 +58,17 @@ describe("AudioFixPanel", () => {
     await panel.get("select").setValue(3);
     await panel.get("button").trigger("click");
     expect(panel.emitted("start")).toEqual([[3]]);
+  });
+
+  it("мешает MKV — предлагаем подготовить фильм, а не чинить звук", async () => {
+    const tracks = [track(2, "rus")];
+    const panel = render(undefined, tracks, null, "container");
+    expect(panel.text()).toContain("MKV");
+    expect(panel.get("button").text()).toBe("Подготовить фильм");
+    await panel.get("button").trigger("click");
+    expect(panel.emitted("start")).toEqual([[2]]);
+    await panel.setProps({ state: { status: "running", progress: 0 } });
+    expect(panel.text()).toContain("Готовим фильм");
   });
 
   it("во время работы — проценты и отмена", async () => {
